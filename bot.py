@@ -1,0 +1,1299 @@
+#!/usr/bin/env python3
+"""
+Dallol Soundboard Bot — a Telegram soundboard bot like @comsobot.
+
+Features
+- Inline mode: type @YourBotName <search> in ANY chat to send a sound.
+- Add sound flow: title -> tags -> voice / audio / video (<=20 MB, <=60 s).
+- SQLite storage of Telegram file_id (no media files stored on disk).
+- My sounds, delete, popular sounds, help.
+- Admin dashboard (/admin): inline-button panel — Stats, Users, Sounds, Top,
+  Recent, Broadcast (button flow with confirm), Ban/Unban, Refresh, Back,
+  with paginated user/sound lists. The old admin commands still work too.
+  Admins are listed in ADMIN_IDS in .env and/or admin_ids.txt.
+- Amharic + English UI (per-user language, /language to switch).
+
+Setup: see README.md. Token goes in .env only — never in chat / code.
+"""
+import asyncio
+import html
+import logging
+import os
+import re
+import sqlite3
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+from aiogram import Bot, Dispatcher, F, Router
+from aiogram.exceptions import TelegramAPIError
+from aiogram.filters import Command, CommandObject, CommandStart, StateFilter
+from aiogram.fsm.context import FSMContext
+from aiogram.fsm.state import State, StatesGroup
+from aiogram.fsm.storage.memory import MemoryStorage
+from aiogram.types import (
+    CallbackQuery,
+    ChosenInlineResult,
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    InlineQuery,
+    InlineQueryResultCachedAudio,
+    InlineQueryResultCachedVideo,
+    InlineQueryResultCachedVoice,
+    KeyboardButton,
+    Message,
+    ReplyKeyboardMarkup,
+)
+from dotenv import load_dotenv
+
+load_dotenv(Path(__file__).with_name(".env"))
+
+TOKEN = os.getenv("BOT_TOKEN", "").strip()
+
+
+# Admin Telegram numeric IDs, comma/space separated, e.g. ADMIN_IDS=123456789,987654321
+# Get your ID from @userinfobot. Never put the bot token here — token stays in .env only.
+# IDs are merged from ADMIN_IDS in .env and from admin_ids.txt next to bot.py
+# (one "ADMIN_IDS=id1,id2" line, or bare IDs one per line).
+def _load_admin_ids() -> set:
+    ids = {
+        int(x)
+        for x in re.split(r"[,\s]+", os.getenv("ADMIN_IDS", "").strip())
+        if x.isdigit()
+    }
+    ids_file = Path(__file__).with_name("admin_ids.txt")
+    try:
+        for line in ids_file.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            if "=" in line:
+                line = line.split("=", 1)[1]
+            ids.update(int(x) for x in re.split(r"[,\s]+", line) if x.isdigit())
+    except OSError:
+        pass
+    return ids
+
+
+ADMIN_IDS = _load_admin_ids()
+DB_PATH = Path(__file__).with_name(os.getenv("DB_PATH", "sounds.db"))
+MAX_BYTES = 20 * 1024 * 1024      # 20 MB, same spirit as @comsobot
+MAX_SECONDS = 60                  # 60 seconds
+INLINE_LIMIT = 30
+ADMIN_PAGE_SIZE = 8  # users / sounds per dashboard page
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+log = logging.getLogger("soundboard")
+
+# ---------------------------------------------------------------- i18n
+TEXT = {
+    "en": {
+        "welcome": "🔊 <b>Soundboard Bot</b>\n\nUse me in any chat: type <code>@{bot} laugh</code> and tap a sound.\n\n➕ Add your own sound, then send it everywhere!",
+        "add": "➕ Add sound", "mine": "🎧 My sounds", "popular": "🔥 Popular",
+        "help_btn": "❓ Help", "lang_btn": "🌐 አማርኛ",
+        "ask_title": "✏️ Send the <b>title</b> of your sound (e.g. <i>funny laugh</i>).\nSend /cancel to stop.",
+        "ask_tags": "🏷️ Now send <b>tags</b> separated by commas (e.g. <i>laugh, funny, meme</i>).\nOr send <code>-</code> for no tags.",
+        "ask_media": "🎙️ Now send the <b>voice, audio or video</b> (max 20 MB, max 60 seconds).",
+        "saved": "✅ Saved! In any chat type:\n<code>@{bot} {title}</code>",
+        "cancelled": "❌ Cancelled.",
+        "too_big": "⚠️ Too big. Max 20 MB and 60 seconds. Send a smaller one, or /cancel.",
+        "bad_media": "⚠️ Please send a voice, audio or video file. Or /cancel.",
+        "title_long": "⚠️ Title too long (max 64 characters). Try again.",
+        "no_mine": "You have no sounds yet. Tap ➕ Add sound!",
+        "my_list": "🎧 <b>Your sounds</b> — tap ▶️ to play, 🗑️ to delete:",
+        "deleted": "🗑️ Deleted.",
+        "not_yours": "That sound is not yours.",
+        "popular_list": "🔥 <b>Popular sounds</b>:",
+        "no_popular": "No sounds yet. Be the first — tap ➕ Add sound!",
+        "lang_set": "Language: English 🇬🇧",
+        "banned": "🚫 You are banned from using this bot.",
+        "not_admin": "⛔ Admin only.",
+        "admin_help": (
+            "\n\n👑 <b>Admin</b>\n/admin — button dashboard (Stats, Users, Sounds, "
+            "Top, Recent, Broadcast, Ban/Unban)\n"
+            "/stats — stats (users, sounds, uses, top, recent)\n"
+            "/broadcast &lt;text&gt; — message all users (or reply to a message with /broadcast)\n"
+            "/ban &lt;user_id&gt; — ban user\n/unban &lt;user_id&gt; — unban user\n"
+            "/userinfo &lt;user_id&gt; — user details\n/allsounds — sounds list, delete any"
+        ),
+        "help": (
+            "❓ <b>How to use</b>\n\n"
+            "1️⃣ In <b>any chat</b>, type <code>@{bot}</code> + a word, e.g. <code>@{bot} laugh</code>\n"
+            "2️⃣ Tap a sound to send it.\n"
+            "3️⃣ Empty search shows popular sounds.\n\n"
+            "<b>Commands</b>\n"
+            "/add — add a new sound\n/mysounds — your sounds (play / delete)\n"
+            "/popular — most used sounds\n/language — አማርኛ / English\n/cancel — stop adding\n\n"
+            "Limits: voice/audio/video, max 20 MB, max 60 seconds."
+        ),
+    },
+    "am": {
+        "welcome": "🔊 <b>የድምፅ ቦርድ ቦት</b>\n\nበማንኛውም ቻት ውስጥ ተጠቀምብኝ፦ <code>@{bot} ሳቅ</code> ብለህ ጽፈህ ድምፁን ንካ።\n\n➕ የራስህን ድምፅ ጨምር፣ ከዚያ በየቦታው ላክ!",
+        "add": "➕ ድምፅ ጨምር", "mine": "🎧 ድምፆቼ", "popular": "🔥 ታዋቂ",
+        "help_btn": "❓ እገዛ", "lang_btn": "🌐 English",
+        "ask_title": "✏️ የድምፁን <b>ርዕስ</b> ላክ (ለምሳሌ <i>አስቂኝ ሳቅ</i>)።\nለማቆም /cancel ላክ።",
+        "ask_tags": "🏷️ አሁን <b>መለያዎችን</b> በኮማ ለይተህ ላክ (ለምሳሌ <i>ሳቅ, አስቂኝ, ሚም</i>)።\nመለያ ከሌለ <code>-</code> ላክ።",
+        "ask_media": "🎙️ አሁን <b>የድምፅ፣ ኦዲዮ ወይም ቪዲዮ</b> ፋይሉን ላክ (ከፍተኛ 20 MB፣ 60 ሰከንድ)።",
+        "saved": "✅ ተቀምጧል! በማንኛውም ቻት ውስጥ ጽፍ፦\n<code>@{bot} {title}</code>",
+        "cancelled": "❌ ተሰርዟል።",
+        "too_big": "⚠️ በጣም ትልቅ ነው። ከፍተኛ 20 MB እና 60 ሰከንድ። ትንሽ ላክ ወይም /cancel።",
+        "bad_media": "⚠️ እባክህ የድምፅ፣ ኦዲዮ ወይም ቪዲዮ ፋይል ላክ። ወይም /cancel።",
+        "title_long": "⚠️ ርዕሱ በጣም ረጅም ነው (ከፍተኛ 64 ፊደላት)። እንደገና ሞክር።",
+        "no_mine": "እስካሁን ድምፅ የለህም። ➕ ድምፅ ጨምር ንካ!",
+        "my_list": "🎧 <b>ድምፆችህ</b> — ለማጫወት ▶️፣ ለመሰረዝ 🗑️ ንካ፦",
+        "deleted": "🗑️ ተሰርዟል።",
+        "not_yours": "ይህ ድምፅ የራስህ አይደለም።",
+        "popular_list": "🔥 <b>ታዋቂ ድምፆች</b>፦",
+        "no_popular": "እስካሁን ድምፅ የለም። አንተ ቀዳሚ ሁን — ➕ ድምፅ ጨምር ንካ!",
+        "lang_set": "ቋንቋ፦ አማርኛ 🇪🇹",
+        "banned": "🚫 ከዚህ ቦት ተከልክለሃል።",
+        "not_admin": "⛔ ለአስተዳዳሪ ብቻ።",
+        "admin_help": (
+            "\n\n👑 <b>አስተዳዳሪ</b>\n/admin — የቁልፍ ዳሽቦርድ (Stats, Users, Sounds, "
+            "Top, Recent, Broadcast, Ban/Unban)\n"
+            "/stats — ስታቲስቲክስ (ተጠቃሚዎች፣ ድምፆች፣ አጠቃቀም)\n"
+            "/broadcast &lt;ጽሑፍ&gt; — ለሁሉም ተጠቃሚዎች ላክ\n"
+            "/ban &lt;user_id&gt; — ተጠቃሚ ክልክል\n/unban &lt;user_id&gt; — ክልከላ አንሳ\n"
+            "/userinfo &lt;user_id&gt; — የተጠቃሚ ዝርዝር\n/allsounds — የድምፆች ዝርዝር፣ ማንኛውንም ሰርዝ"
+        ),
+        "help": (
+            "❓ <b>እንዴት እንደሚጠቀሙ</b>\n\n"
+            "1️⃣ በማንኛውም <b>ቻት</b> ውስጥ <code>@{bot}</code> + ቃል ጽፍ፣ ለምሳሌ <code>@{bot} ሳቅ</code>\n"
+            "2️⃣ ድምፁን ለመላክ ንካው።\n"
+            "3️⃣ ባዶ ፍለጋ ታዋቂ ድምፆችን ያሳያል።\n\n"
+            "<b>ትዕዛዞች</b>\n"
+            "/add — አዲስ ድምፅ ጨምር\n/mysounds — ድምፆችህ (አጫውት / ሰርዝ)\n"
+            "/popular — በጣም የተጠቀሙ ድምፆች\n/language — አማርኛ / English\n/cancel — መጨመር አቁም\n\n"
+            "ገደብ፦ ድምፅ/ኦዲዮ/ቪዲዮ፣ ከፍተኛ 20 MB፣ 60 ሰከንድ።"
+        ),
+    },
+}
+
+
+def t(lang: str, key: str, **kw) -> str:
+    return TEXT.get(lang, TEXT["en"])[key].format(**kw)
+
+
+# ---------------------------------------------------------------- DB
+def db() -> sqlite3.Connection:
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def init_db() -> None:
+    with db() as c:
+        c.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS users(
+                user_id INTEGER PRIMARY KEY,
+                lang TEXT NOT NULL DEFAULT 'en',
+                username TEXT,
+                first_name TEXT,
+                language_code TEXT,
+                banned INTEGER NOT NULL DEFAULT 0,
+                created_at INTEGER,
+                last_seen_at INTEGER
+            );
+            CREATE TABLE IF NOT EXISTS sounds(
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                owner_id INTEGER NOT NULL,
+                title TEXT NOT NULL,
+                tags TEXT NOT NULL DEFAULT '',
+                file_id TEXT NOT NULL,
+                file_type TEXT NOT NULL CHECK(file_type IN ('voice','audio','video')),
+                uses INTEGER NOT NULL DEFAULT 0,
+                created_at INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_sounds_title ON sounds(title);
+            CREATE INDEX IF NOT EXISTS idx_sounds_owner ON sounds(owner_id);
+            CREATE INDEX IF NOT EXISTS idx_sounds_uses ON sounds(uses DESC);
+            """
+        )
+        # Migrate databases created by the first version (users: user_id, lang only).
+        cols = {r["name"] for r in c.execute("PRAGMA table_info(users)")}
+        for col, ddl in [
+            ("username", "TEXT"), ("first_name", "TEXT"),
+            ("language_code", "TEXT"),
+            ("banned", "INTEGER NOT NULL DEFAULT 0"),
+            ("created_at", "INTEGER"), ("last_seen_at", "INTEGER"),
+        ]:
+            if col not in cols:
+                c.execute(f"ALTER TABLE users ADD COLUMN {col} {ddl}")
+
+
+def get_lang(user_id: int) -> str:
+    with db() as c:
+        row = c.execute("SELECT lang FROM users WHERE user_id=?", (user_id,)).fetchone()
+    return row["lang"] if row else "en"
+
+
+def set_lang(user_id: int, lang: str) -> None:
+    with db() as c:
+        c.execute(
+            "INSERT INTO users(user_id,lang) VALUES(?,?) "
+            "ON CONFLICT(user_id) DO UPDATE SET lang=excluded.lang",
+            (user_id, lang),
+        )
+
+
+def is_admin(user_id: int) -> bool:
+    return user_id in ADMIN_IDS
+
+
+def track_user(user) -> None:
+    """Record/update a user (subscriber). Accepts an aiogram User or a raw id."""
+    if user is None:
+        return
+    uid = int(getattr(user, "id", user))
+    username = getattr(user, "username", None)
+    first_name = getattr(user, "first_name", None)
+    # Telegram language_code (e.g. "en", "am") — a language proxy only;
+    # Telegram does NOT give the user's country.
+    language_code = getattr(user, "language_code", None)
+    now = int(time.time())
+    with db() as c:
+        c.execute(
+            "INSERT INTO users(user_id,username,first_name,language_code,"
+            "created_at,last_seen_at) "
+            "VALUES(?,?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET "
+            "username=COALESCE(excluded.username, users.username), "
+            "first_name=COALESCE(excluded.first_name, users.first_name), "
+            "language_code=COALESCE(excluded.language_code, users.language_code), "
+            "created_at=COALESCE(users.created_at, excluded.created_at), "
+            "last_seen_at=excluded.last_seen_at",
+            (uid, username, first_name, language_code, now, now),
+        )
+
+
+def is_banned(user_id: int) -> bool:
+    if is_admin(user_id):
+        return False
+    with db() as c:
+        row = c.execute("SELECT banned FROM users WHERE user_id=?", (user_id,)).fetchone()
+    return bool(row and row["banned"])
+
+
+def fmt_ts(ts) -> str:
+    if not ts:
+        return "—"
+    return datetime.fromtimestamp(int(ts), tz=timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+
+
+def user_label(row) -> str:
+    name = html.escape(row["first_name"] or "—")
+    uname = f"@{html.escape(row['username'])}" if row["username"] else "no username"
+    return f"{name} ({uname}, <code>{row['user_id']}</code>)"
+
+
+def add_sound(owner_id: int, title: str, tags: str, file_id: str, file_type: str) -> int:
+    with db() as c:
+        cur = c.execute(
+            "INSERT INTO sounds(owner_id,title,tags,file_id,file_type,created_at) VALUES(?,?,?,?,?,?)",
+            (owner_id, title, tags, file_id, file_type, int(time.time())),
+        )
+        return int(cur.lastrowid)
+
+
+def search_sounds(query: str, limit: int = INLINE_LIMIT):
+    q = query.strip().lower()
+    with db() as c:
+        if not q:
+            return c.execute(
+                "SELECT * FROM sounds ORDER BY uses DESC, id DESC LIMIT ?", (limit,)
+            ).fetchall()
+        # every word must match title or tags
+        words = [w for w in q.replace(",", " ").split() if w]
+        clauses, params = [], []
+        for w in words:
+            clauses.append("(LOWER(title) LIKE ? OR LOWER(tags) LIKE ?)")
+            params += [f"%{w}%", f"%{w}%"]
+        return c.execute(
+            f"SELECT * FROM sounds WHERE {' AND '.join(clauses)} "
+            "ORDER BY uses DESC, id DESC LIMIT ?",
+            (*params, limit),
+        ).fetchall()
+
+
+# ---------------------------------------------------------------- UI
+def main_keyboard(lang: str) -> ReplyKeyboardMarkup:
+    return ReplyKeyboardMarkup(
+        keyboard=[
+            [KeyboardButton(text=t(lang, "add")), KeyboardButton(text=t(lang, "mine"))],
+            [KeyboardButton(text=t(lang, "popular")), KeyboardButton(text=t(lang, "help_btn"))],
+            [KeyboardButton(text=t(lang, "lang_btn"))],
+        ],
+        resize_keyboard=True,
+    )
+
+
+class AddSound(StatesGroup):
+    title = State()
+    tags = State()
+    media = State()
+
+
+class AdminFlow(StatesGroup):
+    broadcast_message = State()   # waiting for the message to broadcast
+    broadcast_confirm = State()   # message stored, waiting for ✅/❌ button
+    ban_user_id = State()         # waiting for a user ID (action in FSM data)
+
+
+router = Router()
+BOT_USERNAME = "YourBot"  # filled in at startup from get_me()
+
+
+# ---------------------------------------------------------------- commands
+@router.message(CommandStart())
+async def start(message: Message):
+    track_user(message.from_user)
+    lang = get_lang(message.from_user.id)
+    if is_banned(message.from_user.id):
+        await message.answer(t(lang, "banned"))
+        return
+    await message.answer(
+        t(lang, "welcome", bot=BOT_USERNAME),
+        reply_markup=main_keyboard(lang), parse_mode="HTML",
+    )
+
+
+@router.message(Command("help"))
+async def help_cmd(message: Message):
+    track_user(message.from_user)
+    lang = get_lang(message.from_user.id)
+    text = t(lang, "help", bot=BOT_USERNAME)
+    if is_admin(message.from_user.id):
+        text += t(lang, "admin_help")
+    await message.answer(text, parse_mode="HTML")
+
+
+@router.message(Command("language"))
+async def language_cmd(message: Message):
+    uid = message.from_user.id
+    new = "am" if get_lang(uid) == "en" else "en"
+    set_lang(uid, new)
+    await message.answer(t(new, "lang_set"), reply_markup=main_keyboard(new))
+
+
+@router.message(Command("cancel"), StateFilter("*"))
+async def cancel_cmd(message: Message, state: FSMContext):
+    await state.clear()
+    lang = get_lang(message.from_user.id)
+    await message.answer(t(lang, "cancelled"), reply_markup=main_keyboard(lang))
+
+
+# buttons (both languages accepted)
+@router.message(F.text.in_({TEXT["en"]["add"], TEXT["am"]["add"]}))
+@router.message(Command("add"))
+async def add_start(message: Message, state: FSMContext):
+    track_user(message.from_user)
+    lang = get_lang(message.from_user.id)
+    if is_banned(message.from_user.id):
+        await message.answer(t(lang, "banned"))
+        return
+    await state.set_state(AddSound.title)
+    await message.answer(t(lang, "ask_title"), parse_mode="HTML")
+
+
+@router.message(AddSound.title, F.text)
+async def add_title(message: Message, state: FSMContext):
+    lang = get_lang(message.from_user.id)
+    title = message.text.strip()
+    if not title or len(title) > 64:
+        await message.answer(t(lang, "title_long"))
+        return
+    await state.update_data(title=title)
+    await state.set_state(AddSound.tags)
+    await message.answer(t(lang, "ask_tags"), parse_mode="HTML")
+
+
+@router.message(AddSound.tags, F.text)
+async def add_tags(message: Message, state: FSMContext):
+    lang = get_lang(message.from_user.id)
+    raw = message.text.strip()
+    tags = "" if raw == "-" else ", ".join(
+        x.strip().lower() for x in raw.split(",") if x.strip()
+    )[:200]
+    await state.update_data(tags=tags)
+    await state.set_state(AddSound.media)
+    await message.answer(t(lang, "ask_media"), parse_mode="HTML")
+
+
+@router.message(AddSound.media)
+async def add_media(message: Message, state: FSMContext):
+    track_user(message.from_user)
+    lang = get_lang(message.from_user.id)
+    if is_banned(message.from_user.id):
+        await state.clear()
+        await message.answer(t(lang, "banned"))
+        return
+    media, ftype = None, None
+    if message.voice:
+        media, ftype = message.voice, "voice"
+    elif message.audio:
+        media, ftype = message.audio, "audio"
+    elif message.video:
+        media, ftype = message.video, "video"
+    if media is None:
+        await message.answer(t(lang, "bad_media"))
+        return
+    if (media.file_size or 0) > MAX_BYTES or (getattr(media, "duration", 0) or 0) > MAX_SECONDS:
+        await message.answer(t(lang, "too_big"))
+        return
+    data = await state.get_data()
+    add_sound(message.from_user.id, data["title"], data.get("tags", ""), media.file_id, ftype)
+    await state.clear()
+    await message.answer(
+        t(lang, "saved", bot=BOT_USERNAME, title=data["title"]),
+        reply_markup=main_keyboard(lang), parse_mode="HTML",
+    )
+
+
+async def send_sound(message: Message, row) -> None:
+    caption = f"🔊 {row['title']}"
+    if row["file_type"] == "voice":
+        await message.answer_voice(row["file_id"], caption=caption)
+    elif row["file_type"] == "audio":
+        await message.answer_audio(row["file_id"], caption=caption)
+    else:
+        await message.answer_video(row["file_id"], caption=caption)
+
+
+@router.message(F.text.in_({TEXT["en"]["mine"], TEXT["am"]["mine"]}))
+@router.message(Command("mysounds"))
+async def my_sounds(message: Message):
+    lang = get_lang(message.from_user.id)
+    with db() as c:
+        rows = c.execute(
+            "SELECT * FROM sounds WHERE owner_id=? ORDER BY id DESC LIMIT 50",
+            (message.from_user.id,),
+        ).fetchall()
+    if not rows:
+        await message.answer(t(lang, "no_mine"))
+        return
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [
+            InlineKeyboardButton(text=f"▶️ {r['title'][:40]}", callback_data=f"play:{r['id']}"),
+            InlineKeyboardButton(text="🗑️", callback_data=f"del:{r['id']}"),
+        ] for r in rows
+    ])
+    await message.answer(t(lang, "my_list"), reply_markup=kb, parse_mode="HTML")
+
+
+@router.message(F.text.in_({TEXT["en"]["popular"], TEXT["am"]["popular"]}))
+@router.message(Command("popular"))
+async def popular(message: Message):
+    lang = get_lang(message.from_user.id)
+    rows = search_sounds("", limit=10)
+    if not rows:
+        await message.answer(t(lang, "no_popular"))
+        return
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(
+            text=f"🔥 {r['title'][:40]} ({r['uses']})", callback_data=f"play:{r['id']}"
+        )] for r in rows
+    ])
+    await message.answer(t(lang, "popular_list"), reply_markup=kb, parse_mode="HTML")
+
+
+@router.message(F.text.in_({TEXT["en"]["help_btn"], TEXT["am"]["help_btn"]}))
+async def help_btn(message: Message):
+    await help_cmd(message)
+
+
+@router.message(F.text.in_({TEXT["en"]["lang_btn"], TEXT["am"]["lang_btn"]}))
+async def lang_btn(message: Message):
+    await language_cmd(message)
+
+
+@router.callback_query(F.data.startswith("play:"))
+async def play_cb(cb: CallbackQuery):
+    sid = int(cb.data.split(":", 1)[1])
+    with db() as c:
+        row = c.execute("SELECT * FROM sounds WHERE id=?", (sid,)).fetchone()
+    if row:
+        await send_sound(cb.message, row)
+    await cb.answer()
+
+
+@router.callback_query(F.data.startswith("del:"))
+async def del_cb(cb: CallbackQuery):
+    lang = get_lang(cb.from_user.id)
+    sid = int(cb.data.split(":", 1)[1])
+    with db() as c:
+        if is_admin(cb.from_user.id):  # admin can delete ANY sound
+            cur = c.execute("DELETE FROM sounds WHERE id=?", (sid,))
+        else:
+            cur = c.execute(
+                "DELETE FROM sounds WHERE id=? AND owner_id=?", (sid, cb.from_user.id)
+            )
+    await cb.answer(t(lang, "deleted" if cur.rowcount else "not_yours"), show_alert=True)
+    if cur.rowcount:
+        await my_sounds(cb.message)  # refresh list
+
+
+# ---------------------------------------------------------------- admin
+# Button dashboard: /admin -> inline keyboard (Stats, Users, Sounds, Top,
+# Recent, Broadcast, Ban/Unban, Refresh, Back). Stats has its own submenu
+# (Joined & Growth, Active, Sounds & Uses, Top Sounds, Top Uploaders,
+# Language, Recent Joins). All old admin commands keep working.
+async def require_admin(message: Message) -> bool:
+    track_user(message.from_user)
+    if is_admin(message.from_user.id):
+        return True
+    await message.answer(t(get_lang(message.from_user.id), "not_admin"))
+    return False
+
+
+def parse_id_arg(command: CommandObject):
+    args = (command.args or "").strip().split()
+    return int(args[0]) if args and args[0].lstrip("-").isdigit() else None
+
+
+def _btn(text: str, data: str) -> InlineKeyboardButton:
+    return InlineKeyboardButton(text=text, callback_data=data)
+
+
+def _kb(rows) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def _nav_row(refresh_data: str, back_data: str = "adm:home"):
+    return [_btn("🔄 Refresh", refresh_data), _btn("⬅️ Back", back_data)]
+
+
+async def _edit(cb: CallbackQuery, text: str, kb: InlineKeyboardMarkup) -> None:
+    """Edit the dashboard message in place; ignore 'not modified' errors."""
+    try:
+        await cb.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
+    except TelegramAPIError:
+        pass
+
+
+def _counts() -> dict:
+    with db() as c:
+        return {
+            "users": c.execute("SELECT COUNT(*) n FROM users").fetchone()["n"],
+            "banned": c.execute(
+                "SELECT COUNT(*) n FROM users WHERE banned=1").fetchone()["n"],
+            "sounds": c.execute("SELECT COUNT(*) n FROM sounds").fetchone()["n"],
+            "uses": c.execute(
+                "SELECT COALESCE(SUM(uses),0) n FROM sounds").fetchone()["n"],
+        }
+
+
+def dashboard_text() -> str:
+    n = _counts()
+    return (
+        "👑 <b>Admin dashboard</b>\n\n"
+        f"👥 Users / subscribers: <b>{n['users']}</b> (🚫 banned: {n['banned']})\n"
+        f"🔊 Sounds: <b>{n['sounds']}</b>   ▶️ Inline uses: <b>{n['uses']}</b>\n\n"
+        "Tap a button 👇"
+    )
+
+
+def dashboard_kb() -> InlineKeyboardMarkup:
+    return _kb([
+        [_btn("📊 Stats", "adm:stats"), _btn("👥 Users", "adm:users:0")],
+        [_btn("🎵 Sounds", "adm:sounds:0"), _btn("🔥 Top", "adm:top")],
+        [_btn("🆕 Recent", "adm:recent"), _btn("📣 Broadcast", "adm:broadcast")],
+        [_btn("🚫 Ban/Unban", "adm:banmenu"), _btn("🔄 Refresh", "adm:home")],
+        [_btn("⬅️ Back", "adm:close")],
+    ])
+
+
+# ------------------------------------------------------------ stats pages
+def _window_starts() -> dict:
+    """Epoch starts for today (00:00 UTC), last 7 days, last 30 days."""
+    now = datetime.now(timezone.utc)
+    today = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    ts = int(now.timestamp())
+    return {"today": int(today.timestamp()), "7d": ts - 7 * 86400,
+            "30d": ts - 30 * 86400, "now": ts}
+
+
+def _count_since(c, table: str, col: str, since: int) -> int:
+    return c.execute(
+        f"SELECT COUNT(*) n FROM {table} WHERE {col}>=?", (since,)).fetchone()["n"]
+
+
+def stats_overview_text() -> str:
+    w = _window_starts()
+    n = _counts()
+    with db() as c:
+        joined_today = _count_since(c, "users", "created_at", w["today"])
+        active_today = _count_since(c, "users", "last_seen_at", w["today"])
+        active_7 = _count_since(c, "users", "last_seen_at", w["7d"])
+        active_30 = _count_since(c, "users", "last_seen_at", w["30d"])
+    return (
+        "📊 <b>Stats overview</b>\n\n"
+        f"👥 Joined total: <b>{n['users']}</b> (today: {joined_today}, "
+        f"🚫 banned: {n['banned']})\n"
+        f"🟢 Active: today <b>{active_today}</b> · 7d <b>{active_7}</b> · "
+        f"30d <b>{active_30}</b>\n"
+        f"🔊 Sounds uploaded: <b>{n['sounds']}</b>\n"
+        f"▶️ Total inline uses: <b>{n['uses']}</b>\n\n"
+        "Tap a button for details 👇"
+    )
+
+
+def stats_kb() -> InlineKeyboardMarkup:
+    return _kb([
+        [_btn("📈 Joined & Growth", "adm:st:joined"),
+         _btn("🟢 Active", "adm:st:active")],
+        [_btn("🔊 Sounds & Uses", "adm:st:sounds"),
+         _btn("🔥 Top Sounds", "adm:st:topsounds")],
+        [_btn("🏆 Top Uploaders", "adm:st:topuploaders"),
+         _btn("🌐 Language", "adm:st:language")],
+        [_btn("🆕 Recent Joins", "adm:st:recentjoins")],
+        _nav_row("adm:stats"),
+    ])
+
+
+def _stats_sub_kb(refresh_data: str) -> InlineKeyboardMarkup:
+    return _kb([_nav_row(refresh_data, back_data="adm:stats")])
+
+
+def stats_joined_text(days: int = 14) -> str:
+    w = _window_starts()
+    with db() as c:
+        total = c.execute("SELECT COUNT(*) n FROM users").fetchone()["n"]
+        today = _count_since(c, "users", "created_at", w["today"])
+        d7 = _count_since(c, "users", "created_at", w["7d"])
+        d30 = _count_since(c, "users", "created_at", w["30d"])
+        rows = c.execute(
+            "SELECT date(created_at,'unixepoch') d, COUNT(*) n FROM users "
+            "WHERE created_at IS NOT NULL GROUP BY d").fetchall()
+    by_day = {r["d"]: r["n"] for r in rows}
+    today_date = datetime.now(timezone.utc).date()
+    lines = [
+        "📈 <b>Joined & growth</b>", "",
+        f"👥 Joined total: <b>{total}</b>",
+        f"🆕 Joined today: <b>{today}</b> · last 7d: <b>{d7}</b> · "
+        f"last 30d: <b>{d30}</b>",
+        "", f"📅 <b>Growth by day</b> (last {days} days, UTC)",
+    ]
+    for i in range(days - 1, -1, -1):
+        day = today_date.fromordinal(today_date.toordinal() - i)
+        count = by_day.get(day.isoformat(), 0)
+        bar = "▓" * min(count, 20)
+        lines.append(f"{day.isoformat()}: <b>{count}</b> {bar}".rstrip())
+    return "\n".join(lines)
+
+
+def stats_active_text() -> str:
+    w = _window_starts()
+    with db() as c:
+        total = c.execute("SELECT COUNT(*) n FROM users").fetchone()["n"]
+        today = _count_since(c, "users", "last_seen_at", w["today"])
+        d7 = _count_since(c, "users", "last_seen_at", w["7d"])
+        d30 = _count_since(c, "users", "last_seen_at", w["30d"])
+        recent = c.execute(
+            "SELECT * FROM users ORDER BY COALESCE(last_seen_at,0) DESC LIMIT 10"
+        ).fetchall()
+
+    def pct(x):
+        return f" ({x * 100 // total}%)" if total else ""
+
+    lines = [
+        "🟢 <b>Active users</b> (seen using the bot)", "",
+        f"Today (UTC): <b>{today}</b>{pct(today)}",
+        f"Last 7 days: <b>{d7}</b>{pct(d7)}",
+        f"Last 30 days: <b>{d30}</b>{pct(d30)}",
+        f"👥 Joined total: <b>{total}</b>",
+        "", "🕐 <b>Most recently active</b>",
+    ]
+    lines += [f"• {user_label(r)} — {fmt_ts(r['last_seen_at'])}"
+              for r in recent] or ["• —"]
+    return "\n".join(lines)
+
+
+def stats_sounds_text() -> str:
+    w = _window_starts()
+    n = _counts()
+    with db() as c:
+        today = _count_since(c, "sounds", "created_at", w["today"])
+        d7 = _count_since(c, "sounds", "created_at", w["7d"])
+        d30 = _count_since(c, "sounds", "created_at", w["30d"])
+        uploaders = c.execute(
+            "SELECT COUNT(DISTINCT owner_id) n FROM sounds").fetchone()["n"]
+        by_type = c.execute(
+            "SELECT file_type, COUNT(*) n FROM sounds GROUP BY file_type "
+            "ORDER BY n DESC").fetchall()
+    avg = (n["uses"] / n["sounds"]) if n["sounds"] else 0
+    lines = [
+        "🔊 <b>Sounds & uses</b>", "",
+        f"Sounds uploaded total: <b>{n['sounds']}</b>",
+        f"Uploaded today: <b>{today}</b> · last 7d: <b>{d7}</b> · "
+        f"last 30d: <b>{d30}</b>",
+        f"👤 Uploaders: <b>{uploaders}</b>",
+        f"▶️ Total inline uses: <b>{n['uses']}</b> "
+        f"(avg {avg:.1f} per sound)",
+        "", "🎙️ <b>By type</b>",
+    ]
+    lines += [f"• {r['file_type']}: <b>{r['n']}</b>" for r in by_type] or ["• —"]
+    return "\n".join(lines)
+
+
+def _top_sounds(c, limit: int):
+    return c.execute(
+        "SELECT * FROM sounds ORDER BY uses DESC, id DESC LIMIT ?",
+        (limit,)).fetchall()
+
+
+def _top_uploaders(c, limit: int):
+    return c.execute(
+        "SELECT s.owner_id, COUNT(*) n, COALESCE(SUM(s.uses),0) u, "
+        "u.username, u.first_name FROM sounds s "
+        "LEFT JOIN users u ON u.user_id=s.owner_id "
+        "GROUP BY s.owner_id ORDER BY n DESC, u DESC LIMIT ?",
+        (limit,)).fetchall()
+
+
+def _uploader_line(r) -> str:
+    return (
+        f"• {html.escape(r['first_name'] or '—')} "
+        f"({'@' + html.escape(r['username']) if r['username'] else 'no username'}, "
+        f"<code>{r['owner_id']}</code>) — {r['n']} sounds, {r['u']} uses")
+
+
+def stats_top_sounds_text(limit: int = 10) -> str:
+    with db() as c:
+        rows = _top_sounds(c, limit)
+    lines = [f"🔥 <b>Top {limit} sounds</b> (by inline uses)", ""]
+    lines += [f"{i}. #{r['id']} {html.escape(r['title'])} — <b>{r['uses']}</b> uses "
+              f"(owner <code>{r['owner_id']}</code>)"
+              for i, r in enumerate(rows, 1)] or ["• —"]
+    return "\n".join(lines)
+
+
+def stats_top_uploaders_text(limit: int = 10) -> str:
+    with db() as c:
+        rows = _top_uploaders(c, limit)
+    lines = [f"🏆 <b>Top {limit} uploaders</b>", ""]
+    lines += [f"{i}. {_uploader_line(r)[2:]}"
+              for i, r in enumerate(rows, 1)] or ["• —"]
+    return "\n".join(lines)
+
+
+def stats_language_text() -> str:
+    with db() as c:
+        total = c.execute("SELECT COUNT(*) n FROM users").fetchone()["n"]
+        by_code = c.execute(
+            "SELECT COALESCE(NULLIF(language_code,''),'unknown') code, "
+            "COUNT(*) n FROM users GROUP BY code ORDER BY n DESC").fetchall()
+        by_ui = c.execute(
+            "SELECT lang, COUNT(*) n FROM users GROUP BY lang ORDER BY n DESC"
+        ).fetchall()
+    lines = [
+        "🌐 <b>Language breakdown</b>", "",
+        "ℹ️ Telegram does <b>not</b> give a user's country. This is the "
+        "Telegram <code>language_code</code> of their app (e.g. <code>en</code>, "
+        "<code>am</code>) — a language proxy only, not a country.",
+        "",
+    ]
+    lines += [
+        f"• <code>{html.escape(r['code'])}</code>: <b>{r['n']}</b>"
+        + (f" ({r['n'] * 100 // total}%)" if total else "")
+        for r in by_code] or ["• —"]
+    lines += ["", "🎛️ <b>Bot UI language chosen</b>"]
+    lines += [f"• {html.escape(r['lang'])}: <b>{r['n']}</b>"
+              for r in by_ui] or ["• —"]
+    return "\n".join(lines)
+
+
+def stats_recent_joins_text(limit: int = 10) -> str:
+    with db() as c:
+        rows = c.execute(
+            "SELECT * FROM users ORDER BY COALESCE(created_at,0) DESC, "
+            "user_id DESC LIMIT ?", (limit,)).fetchall()
+    lines = [f"🆕 <b>Recent joins</b> (last {limit})", ""]
+    lines += [
+        f"• {user_label(r)} — {fmt_ts(r['created_at'])}"
+        + (f" · <code>{html.escape(r['language_code'])}</code>"
+           if r["language_code"] else "")
+        + (" 🚫" if r["banned"] else "")
+        for r in rows] or ["• —"]
+    return "\n".join(lines)
+
+
+STATS_PAGES = {
+    "joined": stats_joined_text,
+    "active": stats_active_text,
+    "sounds": stats_sounds_text,
+    "topsounds": stats_top_sounds_text,
+    "topuploaders": stats_top_uploaders_text,
+    "language": stats_language_text,
+    "recentjoins": stats_recent_joins_text,
+}
+
+
+def top_text() -> str:
+    with db() as c:
+        top_sounds = _top_sounds(c, 5)
+        top_uploaders = _top_uploaders(c, 5)
+    lines = ["🔥 <b>Top sounds</b>"]
+    lines += [f"• #{r['id']} {html.escape(r['title'])} — {r['uses']} uses "
+              f"(owner <code>{r['owner_id']}</code>)" for r in top_sounds] or ["• —"]
+    lines += ["", "🏆 <b>Top uploaders</b>"]
+    lines += [_uploader_line(r) for r in top_uploaders] or ["• —"]
+    return "\n".join(lines)
+
+
+def recent_text() -> str:
+    with db() as c:
+        recent_users = c.execute(
+            "SELECT * FROM users ORDER BY COALESCE(created_at,0) DESC, "
+            "user_id DESC LIMIT 5").fetchall()
+        recent_sounds = c.execute(
+            "SELECT * FROM sounds ORDER BY id DESC LIMIT 5").fetchall()
+    lines = ["🆕 <b>Recent users</b>"]
+    lines += [f"• {user_label(r)} — {fmt_ts(r['created_at'])}"
+              + (" 🚫" if r["banned"] else "") for r in recent_users] or ["• —"]
+    lines += ["", "🎵 <b>Recent sounds</b>"]
+    lines += [f"• #{r['id']} {html.escape(r['title'])} — {r['uses']} uses, "
+              f"owner <code>{r['owner_id']}</code>, {fmt_ts(r['created_at'])}"
+              for r in recent_sounds] or ["• —"]
+    return "\n".join(lines)
+
+
+def full_stats_text(lang: str) -> str:
+    """The old /admin text: overview + top + recent + command help."""
+    return "\n\n".join([
+        stats_overview_text(), top_text(), recent_text(),
+        t(lang, "admin_help").strip(),
+    ])
+
+
+# ------------------------------------------------------- paginated lists
+def _page_count(total: int) -> int:
+    return max(1, (total + ADMIN_PAGE_SIZE - 1) // ADMIN_PAGE_SIZE)
+
+
+def _pager_row(kind: str, page: int, pages: int):
+    row = []
+    if page > 0:
+        row.append(_btn("⬅️ Prev", f"adm:{kind}:{page - 1}"))
+    row.append(_btn(f"{page + 1}/{pages}", "adm:noop"))
+    if page < pages - 1:
+        row.append(_btn("Next ➡️", f"adm:{kind}:{page + 1}"))
+    return row
+
+
+def users_page(page: int):
+    with db() as c:
+        total = c.execute("SELECT COUNT(*) n FROM users").fetchone()["n"]
+        pages = _page_count(total)
+        page = min(max(page, 0), pages - 1)
+        rows = c.execute(
+            "SELECT * FROM users ORDER BY COALESCE(created_at,0) DESC, "
+            "user_id DESC LIMIT ? OFFSET ?",
+            (ADMIN_PAGE_SIZE, page * ADMIN_PAGE_SIZE)).fetchall()
+    text = (f"👥 <b>Users / subscribers</b> — {total} total\n"
+            "Tap a user for details / ban / unban:")
+    kb_rows = [[_btn(
+        ("🚫 " if r["banned"] else "👤 ")
+        + f"{(r['first_name'] or '—')[:24]}"
+        + (f" @{r['username']}" if r["username"] else "")
+        + f" ({r['user_id']})",
+        f"adm:user:{r['user_id']}:{page}")] for r in rows]
+    if not rows:
+        text += "\n\nNo users yet."
+    kb_rows.append(_pager_row("users", page, pages))
+    kb_rows.append(_nav_row(f"adm:users:{page}"))
+    return text, _kb(kb_rows)
+
+
+def user_detail_page(uid: int, page: int):
+    with db() as c:
+        u = c.execute("SELECT * FROM users WHERE user_id=?", (uid,)).fetchone()
+        s = c.execute(
+            "SELECT COUNT(*) n, COALESCE(SUM(uses),0) u FROM sounds "
+            "WHERE owner_id=?", (uid,)).fetchone()
+    if not u:
+        text = f"No tracked user <code>{uid}</code> yet (sounds uploaded: {s['n']})."
+        return text, _kb([_nav_row(f"adm:user:{uid}:{page}",
+                                    back_data=f"adm:users:{page}")])
+    text = (
+        f"👤 {user_label(u)}\n"
+        f"Telegram language: <code>{html.escape(u['language_code'] or 'unknown')}</code>"
+        f" · Bot UI: {u['lang']}\n"
+        f"Banned: {'yes 🚫' if u['banned'] else 'no'}\n"
+        f"Joined: {fmt_ts(u['created_at'])}\n"
+        f"Last seen: {fmt_ts(u['last_seen_at'])}\n"
+        f"Sounds: {s['n']}  Inline uses of their sounds: {s['u']}"
+    )
+    toggle = (_btn("✅ Unban user", f"adm:unban:{uid}:{page}") if u["banned"]
+              else _btn("🚫 Ban user", f"adm:ban:{uid}:{page}"))
+    kb = _kb([[toggle],
+              _nav_row(f"adm:user:{uid}:{page}", back_data=f"adm:users:{page}")])
+    return text, kb
+
+
+def sounds_page(page: int):
+    with db() as c:
+        total = c.execute("SELECT COUNT(*) n FROM sounds").fetchone()["n"]
+        pages = _page_count(total)
+        page = min(max(page, 0), pages - 1)
+        rows = c.execute(
+            "SELECT * FROM sounds ORDER BY id DESC LIMIT ? OFFSET ?",
+            (ADMIN_PAGE_SIZE, page * ADMIN_PAGE_SIZE)).fetchall()
+    text = (f"🎵 <b>All sounds</b> — {total} total\n"
+            "▶️ play · 🗑️ deletes any sound:")
+    kb_rows = [[
+        _btn(f"▶️ #{r['id']} {r['title'][:32]} ({r['uses']})", f"play:{r['id']}"),
+        _btn("🗑️", f"adel:{r['id']}:{page}"),
+    ] for r in rows]
+    if not rows:
+        text += "\n\nNo sounds yet."
+    kb_rows.append(_pager_row("sounds", page, pages))
+    kb_rows.append(_nav_row(f"adm:sounds:{page}"))
+    return text, _kb(kb_rows)
+
+
+# ------------------------------------------------------------- actions
+def set_banned(uid: int, ban: bool, actor_id: int):
+    """Returns (ok, message). Admins / yourself can never be banned."""
+    if ban and (is_admin(uid) or uid == actor_id):
+        return False, "⛔ You cannot ban an admin / yourself."
+    track_user(uid)  # make sure the row exists
+    with db() as c:
+        c.execute("UPDATE users SET banned=? WHERE user_id=?",
+                  (1 if ban else 0, uid))
+    return True, f"{'🚫 Banned' if ban else '✅ Unbanned'} user <code>{uid}</code>"
+
+
+async def do_broadcast(bot, text=None, copy_from=None):
+    """Send to all non-banned tracked users. Returns (sent, failed, total)."""
+    with db() as c:
+        ids = [r["user_id"] for r in c.execute(
+            "SELECT user_id FROM users WHERE banned=0 ORDER BY user_id")]
+    sent = failed = 0
+    for uid in ids:
+        try:
+            if text:
+                await bot.send_message(uid, text)
+            else:  # copy a message (photo/video/voice/text…)
+                await bot.copy_message(
+                    chat_id=uid, from_chat_id=copy_from[0],
+                    message_id=copy_from[1])
+            sent += 1
+        except TelegramAPIError:
+            failed += 1  # blocked bot / never started DM / deactivated
+        await asyncio.sleep(0.05)  # stay under Telegram rate limits
+    return sent, failed, len(ids)
+
+
+def _broadcast_recipients() -> int:
+    with db() as c:
+        return c.execute(
+            "SELECT COUNT(*) n FROM users WHERE banned=0").fetchone()["n"]
+
+
+# ------------------------------------------------------------ commands
+@router.message(Command("admin"))
+async def admin_dashboard(message: Message, state: FSMContext):
+    if not await require_admin(message):
+        return
+    await state.clear()
+    await message.answer(dashboard_text(), reply_markup=dashboard_kb(),
+                         parse_mode="HTML")
+
+
+@router.message(Command("stats"))
+async def admin_stats(message: Message):
+    if not await require_admin(message):
+        return
+    await message.answer(
+        full_stats_text(get_lang(message.from_user.id)),
+        reply_markup=stats_kb(), parse_mode="HTML")
+
+
+@router.message(Command("broadcast"))
+async def broadcast(message: Message, command: CommandObject):
+    if not await require_admin(message):
+        return
+    text = (command.args or "").strip()
+    reply = message.reply_to_message
+    if not text and not reply:
+        await message.answer(
+            "Usage: /broadcast <text>  — or reply to a message with /broadcast\n"
+            "Or tap 📣 Broadcast in /admin.")
+        return
+    status = await message.answer(
+        f"📣 Broadcasting to {_broadcast_recipients()} users…")
+    sent, failed, total = await do_broadcast(
+        message.bot, text=text or None,
+        copy_from=(reply.chat.id, reply.message_id) if reply and not text else None)
+    await status.edit_text(
+        f"📣 Broadcast done. ✅ Sent: {sent}  ❌ Failed: {failed}  "
+        f"👥 Total: {total}")
+
+
+@router.message(Command("ban", "unban"))
+async def ban_cmd(message: Message, command: CommandObject):
+    if not await require_admin(message):
+        return
+    ban = message.text.split()[0].lstrip("/").split("@")[0] == "ban"
+    uid = parse_id_arg(command)
+    if uid is None:
+        await message.answer(f"Usage: /{'ban' if ban else 'unban'} <user_id>")
+        return
+    _ok, msg = set_banned(uid, ban, message.from_user.id)
+    await message.answer(msg, parse_mode="HTML")
+
+
+@router.message(Command("userinfo"))
+async def userinfo_cmd(message: Message, command: CommandObject):
+    if not await require_admin(message):
+        return
+    uid = parse_id_arg(command)
+    if uid is None:
+        await message.answer("Usage: /userinfo <user_id>")
+        return
+    text, kb = user_detail_page(uid, 0)
+    await message.answer(text, reply_markup=kb, parse_mode="HTML")
+
+
+@router.message(Command("allsounds"))
+async def all_sounds(message: Message):
+    if not await require_admin(message):
+        return
+    text, kb = sounds_page(0)
+    await message.answer(text, reply_markup=kb, parse_mode="HTML")
+
+
+@router.callback_query(F.data.startswith("adel:"))
+async def admin_del_cb(cb: CallbackQuery):
+    if not is_admin(cb.from_user.id):
+        await cb.answer(t(get_lang(cb.from_user.id), "not_admin"), show_alert=True)
+        return
+    parts = cb.data.split(":")
+    sid = int(parts[1])
+    page = int(parts[2]) if len(parts) > 2 and parts[2].isdigit() else 0
+    with db() as c:
+        cur = c.execute("DELETE FROM sounds WHERE id=?", (sid,))
+    await cb.answer("🗑️ Deleted." if cur.rowcount else "Already gone.",
+                    show_alert=True)
+    if cur.rowcount:
+        text, kb = sounds_page(page)  # refresh same page in place
+        await _edit(cb, text, kb)
+
+
+@router.message(Command("delsound", "delete_sound"))
+async def del_sound_cmd(message: Message, command: CommandObject):
+    if not await require_admin(message):
+        return
+    sid = parse_id_arg(command)
+    if sid is None:
+        await message.answer(
+            "Usage: /delsound <sound_id>  (IDs are in /admin and /allsounds)")
+        return
+    with db() as c:
+        cur = c.execute("DELETE FROM sounds WHERE id=?", (sid,))
+    await message.answer(f"🗑️ Deleted sound #{sid}." if cur.rowcount
+                         else f"Sound #{sid} not found.")
+
+
+# ------------------------------------------------- dashboard callbacks
+@router.callback_query(F.data.startswith("adm:"))
+async def admin_cb(cb: CallbackQuery, state: FSMContext):
+    if not is_admin(cb.from_user.id):
+        await cb.answer(t(get_lang(cb.from_user.id), "not_admin"), show_alert=True)
+        return
+    track_user(cb.from_user)
+    parts = cb.data.split(":")
+    action = parts[1] if len(parts) > 1 else "home"
+
+    if action == "noop":
+        await cb.answer()
+        return
+    if action == "close":
+        await state.clear()
+        await _edit(cb, "👑 Admin dashboard closed. Send /admin to open it again.",
+                    _kb([[_btn("👑 Open dashboard", "adm:home")]]))
+        await cb.answer()
+        return
+    if action == "home":
+        await state.clear()
+        await _edit(cb, dashboard_text(), dashboard_kb())
+    elif action == "stats":
+        await _edit(cb, stats_overview_text(), stats_kb())
+    elif action == "st" and len(parts) > 2 and parts[2] in STATS_PAGES:
+        await _edit(cb, STATS_PAGES[parts[2]](),
+                    _stats_sub_kb(f"adm:st:{parts[2]}"))
+    elif action == "top":
+        await _edit(cb, top_text(), _kb([_nav_row("adm:top")]))
+    elif action == "recent":
+        await _edit(cb, recent_text(), _kb([_nav_row("adm:recent")]))
+    elif action == "users":
+        page = int(parts[2]) if len(parts) > 2 and parts[2].isdigit() else 0
+        text, kb = users_page(page)
+        await _edit(cb, text, kb)
+    elif action == "user" and len(parts) > 2:
+        page = int(parts[3]) if len(parts) > 3 and parts[3].isdigit() else 0
+        text, kb = user_detail_page(int(parts[2]), page)
+        await _edit(cb, text, kb)
+    elif action == "sounds":
+        page = int(parts[2]) if len(parts) > 2 and parts[2].isdigit() else 0
+        text, kb = sounds_page(page)
+        await _edit(cb, text, kb)
+    elif action in ("ban", "unban") and len(parts) > 2:
+        uid = int(parts[2])
+        page = int(parts[3]) if len(parts) > 3 and parts[3].isdigit() else 0
+        ok, msg = set_banned(uid, action == "ban", cb.from_user.id)
+        await cb.answer(msg.replace("<code>", "").replace("</code>", ""),
+                        show_alert=not ok)
+        text, kb = user_detail_page(uid, page)
+        await _edit(cb, text, kb)
+        return
+    elif action == "banmenu":
+        await _edit(
+            cb, "🚫 <b>Ban / Unban</b>\n\nChoose an action, then send the "
+                "user's numeric Telegram ID.\n"
+                "(Or tap a user in 👥 Users.)",
+            _kb([[_btn("🚫 Ban user", "adm:banask"),
+                  _btn("✅ Unban user", "adm:unbanask")],
+                 _nav_row("adm:banmenu")]))
+    elif action in ("banask", "unbanask"):
+        ban = action == "banask"
+        await state.set_state(AdminFlow.ban_user_id)
+        await state.update_data(ban=ban)
+        await cb.message.answer(
+            f"{'🚫 Ban' if ban else '✅ Unban'}: send the user's numeric "
+            "Telegram ID, or /cancel.")
+    elif action == "broadcast":
+        await state.set_state(AdminFlow.broadcast_message)
+        await cb.message.answer(
+            "📣 <b>Broadcast</b>\n\nSend me the message to send to all "
+            f"<b>{_broadcast_recipients()}</b> users — text, photo, video, "
+            "voice, anything.\nSend /cancel to stop.", parse_mode="HTML")
+    elif action == "bc" and len(parts) > 2:
+        if parts[2] == "cancel":
+            await state.clear()
+            await _edit(cb, "❌ Broadcast cancelled.", dashboard_kb())
+        elif parts[2] == "send":
+            data = await state.get_data()
+            await state.clear()
+            if not data.get("bc_text") and not data.get("bc_copy"):
+                await cb.answer("Nothing to send — start again from 📣 Broadcast.",
+                                show_alert=True)
+                await _edit(cb, dashboard_text(), dashboard_kb())
+                return
+            await _edit(cb, "📣 Broadcasting… please wait.", _kb([]))
+            sent, failed, total = await do_broadcast(
+                cb.bot, text=data.get("bc_text"),
+                copy_from=tuple(data["bc_copy"]) if data.get("bc_copy") else None)
+            await _edit(
+                cb,
+                f"📣 Broadcast done. ✅ Sent: {sent}  ❌ Failed: {failed}  "
+                f"👥 Total: {total}",
+                _kb([[_btn("👑 Dashboard", "adm:home")]]))
+    else:
+        await _edit(cb, dashboard_text(), dashboard_kb())
+    await cb.answer()
+
+
+# ------------------------------------------- dashboard message flows
+@router.message(AdminFlow.broadcast_message)
+async def broadcast_message_in(message: Message, state: FSMContext):
+    if not is_admin(message.from_user.id):
+        await state.clear()
+        await message.answer(t(get_lang(message.from_user.id), "not_admin"))
+        return
+    if message.text:
+        await state.update_data(bc_text=message.text, bc_copy=None)
+        preview = f"📝 Text:\n\n{html.escape(message.text[:1000])}"
+    else:
+        await state.update_data(
+            bc_text=None, bc_copy=[message.chat.id, message.message_id])
+        kind = message.content_type or "message"
+        preview = f"📎 {kind} message (will be copied as-is)"
+    await state.set_state(AdminFlow.broadcast_confirm)
+    await message.answer(
+        f"📣 <b>Broadcast preview</b>\n\n{preview}\n\n"
+        f"Send to <b>{_broadcast_recipients()}</b> users?",
+        reply_markup=_kb([[
+            _btn("✅ Send broadcast", "adm:bc:send"),
+            _btn("❌ Cancel", "adm:bc:cancel"),
+        ]]),
+        parse_mode="HTML")
+
+
+@router.message(AdminFlow.ban_user_id, F.text)
+async def ban_id_in(message: Message, state: FSMContext):
+    if not is_admin(message.from_user.id):
+        await state.clear()
+        await message.answer(t(get_lang(message.from_user.id), "not_admin"))
+        return
+    raw = message.text.strip()
+    if not raw.lstrip("-").isdigit():
+        await message.answer("⚠️ Send a numeric user ID, or /cancel.")
+        return
+    data = await state.get_data()
+    await state.clear()
+    _ok, msg = set_banned(int(raw), bool(data.get("ban")), message.from_user.id)
+    text, kb = user_detail_page(int(raw), 0)
+    await message.answer(f"{msg}\n\n{text}", reply_markup=kb, parse_mode="HTML")
+
+
+
+# ---------------------------------------------------------------- inline mode
+@router.inline_query()
+async def inline_search(query: InlineQuery):
+    track_user(query.from_user)
+    if is_banned(query.from_user.id):
+        await query.answer([], cache_time=5, is_personal=True)
+        return
+    rows = search_sounds(query.query)
+    results = []
+    for r in rows:
+        rid = str(r["id"])  # result id = sound id, used to count uses
+        if r["file_type"] == "voice":
+            results.append(InlineQueryResultCachedVoice(
+                id=rid, voice_file_id=r["file_id"], title=r["title"],
+                caption=f"🔊 {r['title']}",
+            ))
+        elif r["file_type"] == "audio":
+            results.append(InlineQueryResultCachedAudio(
+                id=rid, audio_file_id=r["file_id"], caption=f"🔊 {r['title']}",
+            ))
+        else:
+            results.append(InlineQueryResultCachedVideo(
+                id=rid, video_file_id=r["file_id"], title=r["title"],
+                caption=f"🔊 {r['title']}",
+            ))
+    await query.answer(results, cache_time=5, is_personal=False)
+
+
+@router.chosen_inline_result()
+async def chosen(result: ChosenInlineResult):
+    track_user(result.from_user)
+    try:
+        sid = int(result.result_id)
+    except (TypeError, ValueError):
+        return
+    with db() as c:
+        c.execute("UPDATE sounds SET uses=uses+1 WHERE id=?", (sid,))
+
+
+# ---------------------------------------------------------------- main
+async def main() -> None:
+    global BOT_USERNAME
+    if not TOKEN:
+        raise SystemExit("BOT_TOKEN missing. Copy .env.example to .env and put the token there.")
+    init_db()
+    bot = Bot(TOKEN)
+    me = await bot.get_me()
+    BOT_USERNAME = me.username
+    log.info("Starting @%s (admins: %s)", BOT_USERNAME,
+             ", ".join(map(str, sorted(ADMIN_IDS)))
+             or "none — set ADMIN_IDS in .env or admin_ids.txt")
+    dp = Dispatcher(storage=MemoryStorage())
+    dp.include_router(router)
+    await bot.delete_webhook(drop_pending_updates=True)
+    await dp.start_polling(bot)
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
