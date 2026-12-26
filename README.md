@@ -26,7 +26,14 @@ only — no media files on disk).
 - **My sounds** — `/mysounds`, tap ▶️ to play, 🗑️ to delete (own sounds only).
 - **Popular** — `/popular`, ranked by how many times a sound was sent inline.
 - **Internet search** — like @comsobot: plain `@Voice_Funbot laugh` already includes internet results after local sounds; `@Voice_Funbot ins: laugh` (alias `web:`) is internet-only, searching **myinstants.com** public sounds and sending the MP3 by URL. `/internet` (🌍 Internet sounds button) explains it; `/internet bruh` sends matches in DM. Internet sounds are streamed from myinstants.com, never downloaded/hosted/saved by this bot. Search uses the public page `https://www.myinstants.com/en/search/?name=<query>` with an 8s timeout (`MYINSTANTS_TIMEOUT`), a bot User-Agent, and a 10-minute in-memory cache. Failures show a graceful retry message inline.
-- **Help** — `/help`. **Language** — `/language` switches English ⇄ አማርኛ.
+- **Help** — `/help`. **Language** — `/language` (or 🌐 button) opens a
+  flag picker with **17 UI languages**: top-10 world languages
+  🇬🇧 English, 🇨🇳 中文, 🇮🇳 हिन्दी, 🇪🇸 Español, 🇫🇷 Français, 🇸🇦 العربية,
+  🇧🇩 বাংলা, 🇵🇹 Português, 🇷🇺 Русский, 🇵🇰 اردو — plus 🇪🇹 አማርኛ and
+  🇪🇹 Afaan Oromoo (Ethiopia), and 🇪🇹 ትግርኛ, 🇸🇴 Soomaali, 🇩🇪 Deutsch,
+  🇹🇷 Türkçe, 🇰🇪 Kiswahili. New users are auto-detected from their
+  Telegram app language (`language_code`, e.g. `pt-br` → Português,
+  `zh-hans` → 中文); unsupported languages fall back to English.
 - `/cancel` stops the add flow at any step.
 - **Admin button dashboard** — `/admin` (admins only, see below) opens an
   inline-keyboard panel: **📊 Stats, 👥 Users, 🎵 Sounds, 🔥 Top, 🆕 Recent,
@@ -70,7 +77,7 @@ Optional but nice:
   mysounds - My sounds / ድምፆቼ
   popular - Popular sounds / ታዋቂ ድምፆች
   internet - Internet sounds ins: / የኢንተርኔት ድምፆች
-  language - English / አማርኛ
+  language - 🌐 Language / ቋንቋ / Afaan
   help - Help / እገዛ
   cancel - Cancel / ሰርዝ
   ```

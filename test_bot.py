@@ -560,3 +560,139 @@ class PlainInlineSearchTests(unittest.TestCase):
         sent = self._inline("web: insonlyzz")
         self.assertTrue(all(hasattr(r, "audio_url")
                             for r in sent["results"]))
+
+
+class LanguageTests(unittest.TestCase):
+    # Top-10 world languages + Amharic + Afaan Oromo (Ethiopia) required;
+    # ti/so/de/tr/sw kept as extras.
+    REQUIRED = ["en", "zh", "hi", "es", "fr", "ar", "bn", "pt", "ru",
+                "ur", "am", "om"]
+    CORE_KEYS = ["welcome", "add", "mine", "popular", "help_btn",
+                  "lang_btn", "choose_language", "internet_btn", "error",
+                  "ask_title", "ask_tags", "ask_media", "saved",
+                  "cancelled", "no_mine", "my_list", "popular_list",
+                  "no_popular", "lang_set", "banned", "not_admin", "myid",
+                  "internet_help", "help"]
+
+    def test_required_languages_present(self):
+        for code in self.REQUIRED:
+            self.assertIn(code, bot.LANGUAGE_CODES)
+            self.assertIn(code, bot.TEXT)
+        for code in ("ti", "so", "de", "tr", "sw"):
+            self.assertIn(code, bot.TEXT)
+
+    def test_each_language_has_all_core_keys_and_placeholders(self):
+        import re
+        for code in bot.LANGUAGE_CODES:
+            for key in self.CORE_KEYS:
+                self.assertIn(key, bot.TEXT[code], f"{code}:{key}")
+                self.assertTrue(bot.TEXT[code][key].strip())
+            # every English key translated, same {placeholders}
+            self.assertEqual(set(bot.TEXT[code]), set(bot.TEXT["en"]))
+            for key, en_text in bot.TEXT["en"].items():
+                self.assertEqual(
+                    set(re.findall(r"\{(\w+)\}", bot.TEXT[code][key])),
+                    set(re.findall(r"\{(\w+)\}", en_text)),
+                    f"{code}:{key} placeholders")
+            # rendering with placeholders works in every language
+            self.assertIn("Voice_Funbot",
+                          bot.t(code, "welcome", bot="Voice_Funbot"))
+            self.assertIn("42", bot.t(code, "myid", uid=42,
+                                      username="@x", admin="no"))
+
+    def test_picker_lists_all_with_flags_native_names(self):
+        kb = bot.language_picker_kb("om")
+        buttons = [b for row in kb.inline_keyboard for b in row]
+        self.assertEqual(len(buttons), len(bot.LANGUAGES))
+        self.assertEqual([b.callback_data for b in buttons],
+                         [f"lang:{c}" for c in bot.LANGUAGE_CODES])
+        labels = {b.callback_data: b.text for b in buttons}
+        # Amharic + Afaan Oromo both Ethiopia flag
+        self.assertIn("🇪🇹", labels["lang:am"])
+        self.assertIn("አማርኛ", labels["lang:am"])
+        self.assertIn("🇪🇹", labels["lang:om"])
+        self.assertIn("Afaan Oromoo", labels["lang:om"])
+        self.assertIn("🇨🇳", labels["lang:zh"])
+        self.assertIn("中文", labels["lang:zh"])
+        self.assertIn("🇮🇳", labels["lang:hi"])
+        self.assertIn("🇵🇰", labels["lang:ur"])
+        # every button carries a flag; current pick marked
+        for b in buttons:
+            self.assertRegex(b.text, r"[\U0001F1E6-\U0001F1FF]{2}")
+        self.assertTrue(labels["lang:om"].startswith("✅"))
+        self.assertFalse(labels["lang:en"].startswith("✅"))
+
+    def test_set_language_works_and_normalizes(self):
+        bot.set_lang(777001, "om")
+        self.assertEqual(bot.get_lang(777001), "om")
+        bot.set_lang(777001, "zh-hans")
+        self.assertEqual(bot.get_lang(777001), "zh")
+        bot.set_lang(777001, "pt-BR")
+        self.assertEqual(bot.get_lang(777001), "pt")
+        bot.set_lang(777001, "xx")  # unknown -> English fallback
+        self.assertEqual(bot.get_lang(777001), "en")
+
+    def test_auto_detect_new_user_from_telegram_language(self):
+        cases = [(777101, "am", "am"), (777102, "om", "om"),
+                 (777103, "zh-hans", "zh"), (777104, "hi", "hi"),
+                 (777105, "es-419", "es"), (777106, "ar", "ar"),
+                 (777107, "bn", "bn"), (777108, "ur", "ur"),
+                 (777109, "ti", "ti"), (777110, "sw", "sw"),
+                 (777111, "ja", "en"), (777112, None, "en")]
+        for uid, tg_code, expected in cases:
+            bot.track_user(SimpleNamespace(
+                id=uid, username=None, first_name="T",
+                language_code=tg_code))
+            self.assertEqual(bot.get_lang(uid), expected,
+                             f"{tg_code} -> {expected}")
+        # existing user's chosen language is not overwritten by tracking
+        bot.set_lang(777101, "fr")
+        bot.track_user(SimpleNamespace(
+            id=777101, username=None, first_name="T", language_code="am"))
+        self.assertEqual(bot.get_lang(777101), "fr")
+
+    def test_missing_key_and_language_fall_back_to_english(self):
+        self.assertEqual(bot.t("xx", "welcome", bot="B"),
+                         bot.t("en", "welcome", bot="B"))
+        saved = bot.TEXT["om"].pop("welcome")
+        try:
+            self.assertEqual(bot.t("om", "welcome", bot="B"),
+                             bot.t("en", "welcome", bot="B"))
+        finally:
+            bot.TEXT["om"]["welcome"] = saved
+
+    def test_language_callback_sets_language(self):
+        answers, sent = [], []
+
+        class FakeMsg:
+            async def edit_text(self, text, **kw):
+                sent.append(("edit", text))
+
+            async def answer(self, text, **kw):
+                sent.append(("answer", text))
+
+        class FakeCb:
+            data = "lang:om"
+            from_user = SimpleNamespace(id=777201, username=None,
+                                        first_name="T", language_code="en")
+            message = FakeMsg()
+
+            async def answer(self, text=None, **kw):
+                answers.append(text)
+
+        asyncio.run(bot.language_cb(FakeCb()))
+        self.assertEqual(bot.get_lang(777201), "om")
+        self.assertIn("Afaan Oromoo", answers[0])
+        self.assertTrue(any("Afaan Oromoo" in text for _k, text in sent))
+
+    def test_main_keyboard_in_each_language(self):
+        for code in bot.LANGUAGE_CODES:
+            kb = bot.main_keyboard(code, admin=True)
+            texts = [b.text for row in kb.keyboard for b in row]
+            self.assertIn(bot.TEXT[code]["add"], texts)
+            self.assertIn(bot.TEXT[code]["lang_btn"], texts)
+            self.assertIn(bot.TEXT[code]["admin_btn"], texts)
+        # button labels from any language are recognized by handlers
+        self.assertIn(bot.TEXT["om"]["add"], bot.button_texts("add"))
+        self.assertIn(bot.TEXT["zh"]["lang_btn"],
+                      bot.button_texts("lang_btn"))
