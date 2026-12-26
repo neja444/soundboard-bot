@@ -792,3 +792,10 @@ class MemeShelfTests(unittest.TestCase):
                         min(i for i, k in enumerate(kinds)
                             if k == "world"))
         self.assertTrue(all("myinstants" not in r["title"] for r in rows))
+
+class EthiopianTikTokShelf(unittest.TestCase):
+    def test_motta_and_tiktok_queries(self):
+        self.assertIn("ethiopian tiktok", bot.ETHIOPIAN_MEME_QUERIES)
+        self.assertIn("amharic tiktok", bot.ETHIOPIAN_MEME_QUERIES)
+        self.assertTrue(bot._is_ethiopian_query("motta bayes"))
+        self.assertTrue(bot._is_meme_query("tiktok"))

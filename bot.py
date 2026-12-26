@@ -143,13 +143,16 @@ MYINSTANTS_USER_AGENT = ("VoiceFunBot/1.0 (Telegram soundboard; "
                          "+https://www.internet/)")
 _internet_cache = {}  # query -> (expires_at, [ {title,url}, ... ])
 # Curated meme shelves: Ethiopian/Amharic first, then worldwide viral.
-ETHIOPIAN_MEME_QUERIES = ["amharic", "ethiopian meme", "habesha",
-                          "ethiopia", "amharic meme"]
+ETHIOPIAN_MEME_QUERIES = ["ethiopian tiktok", "amharic tiktok", "amharic",
+                          "ethiopian meme", "habesha", "ethiopia",
+                          "amharic meme", "habesha meme", "amharic funny",
+                          "beka"]
 WORLD_MEME_QUERIES = ["vine boom", "bruh", "emotional damage", "fahh",
                       "air horn", "sad trombone", "dun dun dun",
                       "wilhelm scream", "record scratch", "chicken screaming"]
 ETHIOPIAN_TERMS = ("amharic", "ethiopian", "ethiopia", "habesha",
-                   "አማርኛ", "ኢትዮጵያ", "ሀበሻ")
+                   "አማርኛ", "ኢትዮጵያ", "ሀበሻ", "motta", "ሞታ", "tiktok",
+                   "ቲክቶክ")
 MEME_TERMS = ("meme", "memes", "viral", "funny sound", "ሚም")
 ADMIN_PAGE_SIZE = 8  # users / sounds per dashboard page
 
@@ -2666,7 +2669,10 @@ async def search_internet_smart(term: str, limit: int = INLINE_TOTAL_LIMIT):
     if _is_meme_query(term):
         curated = await search_curated_memes(
             limit=limit, ethiopian_only=False)
-        if _is_ethiopian_query(term):
+        # 'motta'/'tiktok' direct search returns wrong (Ed Motta etc.);
+        # curated Ethiopian TikTok shelf only for those.
+        if _is_ethiopian_query(term) and not any(
+                k in term.lower() for k in ("motta", "ሞታ")):
             try:
                 direct = await search_myinstants(term, limit=limit)
             except Exception:
