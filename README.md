@@ -1,5 +1,7 @@
 # 🔊 Telegram Soundboard Bot (like @comsobot)
 
+
+> 🌍 **All sounds are public.** Every uploaded sound can be searched and sent inline by anyone, whoever uploaded it. There are no private/hidden sounds; only the uploader (or an admin) can delete a sound.
 A fun soundboard bot for engaging people: anyone can type `@YourBotName laugh`
 in **any chat** and send a sound. Users add their own voice / audio / video
 sounds with a title and tags, search them inline, see popular sounds, and

@@ -126,7 +126,7 @@ log = logging.getLogger("soundboard")
 # ---------------------------------------------------------------- i18n
 TEXT = {
     "en": {
-        "welcome": "🔊 <b>Soundboard Bot</b>\n\nUse me in any chat: type <code>@{bot} laugh</code> and tap a sound.\n\n➕ Add your own sound, then send it everywhere!",
+        "welcome": "🔊 <b>Soundboard Bot</b>\n\nUse me in any chat: type <code>@{bot} laugh</code> and tap a sound.\n\n🌍 <b>All sounds are public</b> — everyone can find and send every sound.\n➕ Add your own sound, then send it everywhere!",
         "add": "➕ Add sound", "mine": "🎧 My sounds", "popular": "🔥 Popular",
         "help_btn": "❓ Help", "lang_btn": "🌐 አማርኛ", "admin_btn": "🛠 Admin",
         "error": "⚠️ Something went wrong. Send /start and try again.",
@@ -136,16 +136,16 @@ TEXT = {
         "ask_media": "🎙️ Now send the <b>voice, audio or video</b> (max 20 MB, max 60 seconds). Videos are converted to audio.",
         "converting": "⏳ Converting video to audio…",
         "convert_failed": "⚠️ Could not convert that video to audio (no audio track, or converter unavailable). Send a voice/audio file, or another video. Nothing was saved.",
-        "saved": "✅ Saved! In any chat type:\n<code>@{bot} {title}</code>",
+        "saved": "✅ Saved — <b>public for everyone!</b>\nIn any chat type:\n<code>@{bot} {title}</code>",
         "cancelled": "❌ Cancelled.",
         "too_big": "⚠️ Too big. Max 20 MB and 60 seconds. Send a smaller one, or /cancel.",
         "bad_media": "⚠️ Please send a voice, audio or video file. Or /cancel.",
         "title_long": "⚠️ Title too long (max 64 characters). Try again.",
         "no_mine": "🎧 You have no sounds yet.\n\nTap <b>➕ Add sound</b> below, give it a name, then send a voice, audio or video. After that, type <code>@{bot} name</code> in any chat to send it.",
-        "my_list": "🎧 <b>Your sounds</b> — tap ▶️ to play, 🗑️ to delete:",
+        "my_list": "🎧 <b>Your sounds</b> (🌍 public — everyone can use them) — tap ▶️ to play, 🗑️ to delete:",
         "deleted": "🗑️ Deleted.",
         "not_yours": "That sound is not yours.",
-        "popular_list": "🔥 <b>Popular sounds</b>:",
+        "popular_list": "🔥 <b>Popular public sounds</b> — from everyone:",
         "no_popular": "🔥 No sounds yet — the library is empty.\n\nBe the first: tap <b>➕ Add sound</b> below and upload a funny voice, audio or video.",
         "lang_set": "Language: English 🇬🇧",
         "banned": "🚫 You are banned from using this bot.",
@@ -167,11 +167,11 @@ TEXT = {
             "<b>Commands</b>\n"
             "/add — add a new sound\n/mysounds — your sounds (play / delete)\n"
             "/popular — most used sounds\n/myid — show my Telegram ID\n/language — አማርኛ / English\n/cancel — stop adding\n\n"
-            "Limits: voice/audio/video, max 20 MB, max 60 seconds. Videos are converted to audio. You can also send the media first with a caption — the caption becomes the title."
+            "🌍 Every sound is <b>public</b>: anyone can search and send any sound, whoever uploaded it. Only the uploader (or an admin) can delete it.\n\nLimits: voice/audio/video, max 20 MB, max 60 seconds. Videos are converted to audio. You can also send the media first with a caption — the caption becomes the title."
         ),
     },
     "am": {
-        "welcome": "🔊 <b>የድምፅ ቦርድ ቦት</b>\n\nበማንኛውም ቻት ውስጥ ተጠቀምብኝ፦ <code>@{bot} ሳቅ</code> ብለህ ጽፈህ ድምፁን ንካ።\n\n➕ የራስህን ድምፅ ጨምር፣ ከዚያ በየቦታው ላክ!",
+        "welcome": "🔊 <b>የድምፅ ቦርድ ቦት</b>\n\nበማንኛውም ቻት ውስጥ ተጠቀምብኝ፦ <code>@{bot} ሳቅ</code> ብለህ ጽፈህ ድምፁን ንካ።\n\n🌍 <b>ሁሉም ድምፆች ለሁሉም ክፍት ናቸው</b> — ማንኛውም ሰው ሁሉንም ድምፅ ፈልጎ መላክ ይችላል።\n➕ የራስህን ድምፅ ጨምር፣ ከዚያ በየቦታው ላክ!",
         "add": "➕ ድምፅ ጨምር", "mine": "🎧 ድምፆቼ", "popular": "🔥 ታዋቂ",
         "help_btn": "❓ እገዛ", "lang_btn": "🌐 English", "admin_btn": "🛠 Admin",
         "error": "⚠️ የሆነ ችግር ተፈጥሯል። /start ላክና እንደገና ሞክር።",
@@ -181,16 +181,16 @@ TEXT = {
         "ask_media": "🎙️ አሁን <b>የድምፅ፣ ኦዲዮ ወይም ቪዲዮ</b> ፋይሉን ላክ (ከፍተኛ 20 MB፣ 60 ሰከንድ)። ቪዲዮ ወደ ድምፅ ይቀየራል።",
         "converting": "⏳ ቪዲዮውን ወደ ድምፅ እየቀየርኩ ነው…",
         "convert_failed": "⚠️ ቪዲዮውን ወደ ድምፅ መቀየር አልተቻለም። የድምፅ/ኦዲዮ ፋይል ወይም ሌላ ቪዲዮ ላክ። ምንም አልተቀመጠም።",
-        "saved": "✅ ተቀምጧል! በማንኛውም ቻት ውስጥ ጽፍ፦\n<code>@{bot} {title}</code>",
+        "saved": "✅ ተቀምጧል — <b>ለሁሉም ክፍት ነው!</b>\nበማንኛውም ቻት ውስጥ ጽፍ፦\n<code>@{bot} {title}</code>",
         "cancelled": "❌ ተሰርዟል።",
         "too_big": "⚠️ በጣም ትልቅ ነው። ከፍተኛ 20 MB እና 60 ሰከንድ። ትንሽ ላክ ወይም /cancel።",
         "bad_media": "⚠️ እባክህ የድምፅ፣ ኦዲዮ ወይም ቪዲዮ ፋይል ላክ። ወይም /cancel።",
         "title_long": "⚠️ ርዕሱ በጣም ረጅም ነው (ከፍተኛ 64 ፊደላት)። እንደገና ሞክር።",
         "no_mine": "🎧 እስካሁን ድምፅ የለህም።\n\nከታች <b>➕ ድምፅ ጨምር</b> ንካ፣ ስም ስጠው፣ ከዚያ ድምፅ/ኦዲዮ/ቪዲዮ ላክ።",
-        "my_list": "🎧 <b>ድምፆችህ</b> — ለማጫወት ▶️፣ ለመሰረዝ 🗑️ ንካ፦",
+        "my_list": "🎧 <b>ድምፆችህ</b> (🌍 ለሁሉም ክፍት) — ለማጫወት ▶️፣ ለመሰረዝ 🗑️ ንካ፦",
         "deleted": "🗑️ ተሰርዟል።",
         "not_yours": "ይህ ድምፅ የራስህ አይደለም።",
-        "popular_list": "🔥 <b>ታዋቂ ድምፆች</b>፦",
+        "popular_list": "🔥 <b>ታዋቂ የሁሉም ድምፆች</b>፦",
         "no_popular": "🔥 እስካሁን ድምፅ የለም። አንተ ቀዳሚ ሁን — ከታች <b>➕ ድምፅ ጨምር</b> ንካ።",
         "lang_set": "ቋንቋ፦ አማርኛ 🇪🇹",
         "banned": "🚫 ከዚህ ቦት ተከልክለሃል።",
@@ -212,7 +212,7 @@ TEXT = {
             "<b>ትዕዛዞች</b>\n"
             "/add — አዲስ ድምፅ ጨምር\n/mysounds — ድምፆችህ (አጫውት / ሰርዝ)\n"
             "/popular — በጣም የተጠቀሙ ድምፆች\n/myid — የቴሌግራም IDዬን አሳይ\n/language — አማርኛ / English\n/cancel — መጨመር አቁም\n\n"
-            "ገደብ፦ ድምፅ/ኦዲዮ/ቪዲዮ፣ ከፍተኛ 20 MB፣ 60 ሰከንድ።"
+            "🌍 ሁሉም ድምፆች ለሁሉም ክፍት ናቸው፦ ማንኛውም ሰው ማንኛውንም ድምፅ ፈልጎ መላክ ይችላል። መሰረዝ የሚችለው የጫነው ሰው ወይም አስተዳዳሪ ብቻ ነው።\n\nገደብ፦ ድምፅ/ኦዲዮ/ቪዲዮ፣ ከፍተኛ 20 MB፣ 60 ሰከንድ።"
         ),
     },
 }
@@ -267,6 +267,7 @@ def init_db() -> None:
                 file_id TEXT NOT NULL,
                 file_type TEXT NOT NULL CHECK(file_type IN ('voice','audio','video')),
                 uses INTEGER NOT NULL DEFAULT 0,
+                is_public INTEGER NOT NULL DEFAULT 1,
                 created_at INTEGER NOT NULL
             );
             CREATE INDEX IF NOT EXISTS idx_sounds_title ON sounds(title);
@@ -288,6 +289,16 @@ def init_db() -> None:
         ]:
             if col not in cols:
                 c.execute(f"ALTER TABLE users ADD COLUMN {col} {ddl}")
+        # EVERY sound is public (Neja's rule): no private/hidden sounds.
+        # Add the flag to old DBs and force every existing row public.
+        scols = {r["name"] for r in c.execute("PRAGMA table_info(sounds)")}
+        if "is_public" not in scols:
+            c.execute("ALTER TABLE sounds ADD COLUMN "
+                      "is_public INTEGER NOT NULL DEFAULT 1")
+        c.execute("UPDATE sounds SET is_public=1 WHERE is_public IS NULL "
+                  "OR is_public<>1")
+        c.execute("CREATE INDEX IF NOT EXISTS idx_sounds_public "
+                  "ON sounds(is_public)")
 
 
 def get_lang(user_id: int) -> str:
@@ -397,7 +408,8 @@ def user_label(row) -> str:
 def add_sound(owner_id: int, title: str, tags: str, file_id: str, file_type: str) -> int:
     with db() as c:
         cur = c.execute(
-            "INSERT INTO sounds(owner_id,title,tags,file_id,file_type,created_at) VALUES(?,?,?,?,?,?)",
+            # is_public=1 always: every sound is public, no private sounds
+            "INSERT INTO sounds(owner_id,title,tags,file_id,file_type,is_public,created_at) VALUES(?,?,?,?,?,1,?)",
             (owner_id, title, tags, file_id, file_type, int(time.time())),
         )
         return int(cur.lastrowid)
@@ -408,7 +420,7 @@ def search_sounds(query: str, limit: int = INLINE_LIMIT):
     with db() as c:
         if not q:
             return c.execute(
-                "SELECT * FROM sounds ORDER BY uses DESC, id DESC LIMIT ?", (limit,)
+                "SELECT * FROM sounds WHERE is_public=1 ORDER BY uses DESC, id DESC LIMIT ?", (limit,)
             ).fetchall()
         # every word must match title or tags
         words = [w for w in q.replace(",", " ").split() if w]
@@ -419,7 +431,7 @@ def search_sounds(query: str, limit: int = INLINE_LIMIT):
             esc = w.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
             params += [f"%{esc}%", f"%{esc}%"]
         return c.execute(
-            f"SELECT * FROM sounds WHERE {' AND '.join(clauses)} "
+            f"SELECT * FROM sounds WHERE is_public=1 AND {' AND '.join(clauses)} "
             "ORDER BY uses DESC, id DESC LIMIT ?",
             (*params, limit),
         ).fetchall()

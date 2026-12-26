@@ -263,3 +263,54 @@ class FlowFixTests(unittest.TestCase):
         self.assertIn("Soundboard", sent["text"])
         texts = [b.text for row in sent["kb"].keyboard for b in row]
         self.assertIn("🛠 Admin", texts)  # Neja sees admin button
+
+
+class PublicSoundsTests(unittest.TestCase):
+    """Neja's rule: every bot sound must be public for everyone."""
+
+    def test_user_b_inline_finds_user_a_sound(self):
+        bot.add_sound(1001, "public zebra giggle", "zebra", "fidz", "audio")
+        sent = {}
+
+        class FakeInlineQuery:
+            from_user = SimpleNamespace(id=2002, username="b",
+                                        first_name="B", language_code="en")
+            query = "zebra"
+
+            async def answer(self, results, **kw):
+                sent["results"] = results
+
+        asyncio.run(bot._inline_search(FakeInlineQuery()))
+        titles = [getattr(r, "caption", "") for r in sent["results"]]
+        self.assertTrue(any("public zebra giggle" in t for t in titles))
+
+    def test_popular_and_search_include_other_users(self):
+        bot.add_sound(1001, "public yak sound", "yak", "fidy", "voice")
+        self.assertTrue(any(r["title"] == "public yak sound"
+                            for r in bot.search_sounds("yak")))
+        self.assertTrue(any(r["title"] == "public yak sound"
+                            for r in bot.search_sounds("", limit=50)))
+
+    def test_new_sound_row_is_public(self):
+        sid = bot.add_sound(1001, "public flag check", "", "fidf", "audio")
+        with bot.db() as c:
+            row = c.execute("SELECT is_public FROM sounds WHERE id=?",
+                            (sid,)).fetchone()
+        self.assertEqual(row["is_public"], 1)
+
+    def test_migration_forces_existing_rows_public(self):
+        sid = bot.add_sound(1001, "was hidden wombat", "wombat", "fidw",
+                            "audio")
+        with bot.db() as c:  # simulate a pre-rule private row
+            c.execute("UPDATE sounds SET is_public=0 WHERE id=?", (sid,))
+        self.assertEqual(len(bot.search_sounds("wombat")), 0)
+        bot.init_db()  # migration must flip it back to public
+        rows = bot.search_sounds("wombat")
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["is_public"], 1)
+
+    def test_ui_text_says_public(self):
+        self.assertIn("public", bot.t("en", "welcome", bot="Voice_Funbot"))
+        self.assertIn("public", bot.t("en", "saved", bot="Voice_Funbot",
+                                      title="x"))
+        self.assertIn("public", bot.t("en", "help", bot="Voice_Funbot"))
