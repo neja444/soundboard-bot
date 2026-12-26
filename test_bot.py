@@ -433,7 +433,7 @@ class InternetSearchTests(unittest.TestCase):
                 sent["audios"].append((url, kw.get("title")))
         asyncio.run(bot.internet_cmd(FakeMessage()))
         self.assertIn("ins:", sent["text"])
-        self.assertIn("myinstants.com", sent["text"])
+        self.assertNotIn("myinstants.com", sent["text"])
         texts = [b.text for row in sent["kb"].keyboard for b in row]
         self.assertIn("🌍 Internet sounds", texts)
         cmd = SimpleNamespace(args="bruh")
@@ -446,8 +446,8 @@ class InternetSearchTests(unittest.TestCase):
             self.assertIn("ins:", bot.t(lang, "help", bot="Voice_Funbot"))
             self.assertIn("ins:", bot.t(lang, "internet_help",
                                         bot="Voice_Funbot"))
-            self.assertIn("myinstants.com",
-                          bot.t(lang, "internet_help", bot="Voice_Funbot"))
+            self.assertNotIn("myinstants.com",
+                             bot.t(lang, "internet_help", bot="Voice_Funbot"))
 
 
 class PlainInlineSearchTests(unittest.TestCase):
@@ -515,7 +515,7 @@ class PlainInlineSearchTests(unittest.TestCase):
         ids = [r.id for r in results]
         self.assertEqual(len(ids), len(set(ids)))
 
-    def test_plain_empty_query_popular_plus_hint_no_internet_call(self):
+    def test_plain_empty_query_popular_plus_memes(self):
         calls = []
         def fake_fetch(q):
             calls.append(q)
@@ -523,11 +523,14 @@ class PlainInlineSearchTests(unittest.TestCase):
         bot._fetch_myinstants_html = fake_fetch
         sent = self._inline("")
         results = sent["results"]
-        self.assertEqual(calls, [])  # empty stays local popular + hint
+        # empty: local popular + Ethiopian memes first, then world viral
+        self.assertIn("amharic", calls)
+        self.assertIn("vine boom", calls)
         self.assertLessEqual(len(results), 50)
-        self.assertIn("Type a word", results[-1].title)
-        self.assertTrue(all(not hasattr(r, "audio_url")
-                            for r in results[:-1]))
+        self.assertTrue(any(hasattr(r, "audio_url") for r in results))
+        self.assertTrue(all("myinstants" not in (getattr(r, "caption", "")
+                                                 or "")
+                            for r in results))
 
     def test_plain_internet_failure_local_still_shows(self):
         bot.add_sound(1001, "offline local zz", "offlinezz", "fidof",
@@ -716,3 +719,45 @@ class LanguageTests(unittest.TestCase):
         for phrase in ("Welcome to", "every chat", "Internet sounds",
                        "automatically", "video → audio", "public"):
             self.assertIn(phrase, en)
+
+
+class MemeShelfTests(unittest.TestCase):
+    def setUp(self):
+        bot._internet_cache.clear()
+        self._orig = bot._fetch_myinstants_html
+
+    def tearDown(self):
+        bot._fetch_myinstants_html = self._orig
+        bot._internet_cache.clear()
+
+    def test_clean_title_strips_domain(self):
+        self.assertEqual(
+            bot.clean_internet_title("Perfect Dark (myinstants.com)"),
+            "Perfect Dark")
+        self.assertEqual(bot.clean_internet_title("Bruh - myinstants.com"),
+                         "Bruh")
+
+    def test_internet_result_no_domain(self):
+        r = bot._internet_inline_result(
+            {"title": "Bruh (myinstants.com)",
+             "url": "https://www.myinstants.com/media/sounds/bruh.mp3"}, 0)
+        self.assertNotIn("myinstants", r.caption)
+        self.assertNotIn("myinstants", r.title)
+        self.assertNotIn("myinstants", r.performer)
+
+    def test_meme_query_ethiopian_first_then_world(self):
+        def fake(q):
+            slug = q.replace(" ", "-")
+            return (f"<a onclick=\"play('/media/sounds/{slug}.mp3')\">x</a>"
+                    f'<div class="instant-link"><a href="/en/instant/x/">'
+                    f"{q} sound (myinstants.com)</a></div>")
+        bot._fetch_myinstants_html = fake
+        rows = asyncio.run(bot.search_internet_smart("meme", limit=50))
+        kinds = [r["kind"] for r in rows]
+        self.assertIn("ethiopian", kinds)
+        self.assertIn("world", kinds)
+        self.assertLess(max(i for i, k in enumerate(kinds)
+                            if k == "ethiopian"),
+                        min(i for i, k in enumerate(kinds)
+                            if k == "world"))
+        self.assertTrue(all("myinstants" not in r["title"] for r in rows))

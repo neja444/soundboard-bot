@@ -135,7 +135,7 @@ MAX_BYTES = 19_500_000
 MAX_SECONDS = 60                  # 60 seconds
 INLINE_LIMIT = 30
 INLINE_TOTAL_LIMIT = 50  # Telegram inline hard cap; local + internet combined
-# Internet search (myinstants.com, like @comsobot's `ins:` prefix).
+# Internet search (internet).
 # Public search page, no login: /en/search/?name=<query>; sounds are
 # direct MP3s under /media/sounds/. We only pass the URL to Telegram
 # inline audio — we never download, store or re-host the file.
@@ -143,8 +143,17 @@ MYINSTANTS_SEARCH_URL = "https://www.myinstants.com/en/search/"
 MYINSTANTS_TIMEOUT = float(os.getenv("MYINSTANTS_TIMEOUT", "8"))
 MYINSTANTS_CACHE_TTL = 600  # seconds; be polite, don't re-hit the site
 MYINSTANTS_USER_AGENT = ("VoiceFunBot/1.0 (Telegram soundboard; "
-                         "+https://www.myinstants.com/)")
+                         "+https://www.internet/)")
 _internet_cache = {}  # query -> (expires_at, [ {title,url}, ... ])
+# Curated meme shelves: Ethiopian/Amharic first, then worldwide viral.
+ETHIOPIAN_MEME_QUERIES = ["amharic", "ethiopian meme", "habesha",
+                          "ethiopia", "amharic meme"]
+WORLD_MEME_QUERIES = ["vine boom", "bruh", "emotional damage", "fahh",
+                      "air horn", "sad trombone", "dun dun dun",
+                      "wilhelm scream", "record scratch", "chicken screaming"]
+ETHIOPIAN_TERMS = ("amharic", "ethiopian", "ethiopia", "habesha",
+                   "አማርኛ", "ኢትዮጵያ", "ሀበሻ")
+MEME_TERMS = ("meme", "memes", "viral", "funny sound", "ሚም")
 ADMIN_PAGE_SIZE = 8  # users / sounds per dashboard page
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -185,18 +194,18 @@ TEXT = {
             "In <b>any chat</b> type:\n<code>@{bot} ins: laugh</code>\n"
             "then tap a sound to send it.\n\n"
             "• No prefix = this bot's public sounds first, then internet sounds for the same word: <code>@{bot} laugh</code>\n"
-            "• <code>ins:</code> = internet only (myinstants.com, millions of meme sounds)\n"
+            "• <code>ins:</code> = internet only (internet)\n"
             "• <code>web:</code> works too: <code>@{bot} web: bruh</code>\n\n"
             "Here in this chat you can also send <code>/internet bruh</code> "
             "and I will send matching internet sounds.\n\n"
-            "Internet sounds are streamed from myinstants.com — they are not "
+            "Internet sounds are streamed from internet — they are not "
             "saved in this bot. To keep one forever, download it and add it "
             "with ➕ Add sound."
         ),
         "internet_none": "🌍 No internet sounds found for <b>{query}</b>. Try another word, e.g. <code>/internet laugh</code>.",
         "internet_failed": "🌍 Internet search failed right now (site slow/unreachable). Try again in a minute.",
         "internet_hint_title": "🌍 Type a word after ins:",
-        "internet_hint": "Example: @{bot} ins: laugh — searches myinstants.com",
+        "internet_hint": "Example: @{bot} ins: laugh — searches internet",
         "internet_no_title": "🌍 No internet sounds found",
         "internet_no_desc": "Try another word",
         "internet_fail_title": "🌍 Internet search failed",
@@ -217,7 +226,7 @@ TEXT = {
             "2️⃣ Tap a sound to send it.\n"
             "3️⃣ Bot sounds come first, internet sounds after. Empty search shows popular sounds. <code>ins: laugh</code> = internet only.\n\n"
             "<b>Commands</b>\n"
-            "/add — add a new sound\n/internet — 🌍 search myinstants.com: type <code>@{bot} ins: laugh</code> in any chat\n/mysounds — your sounds (play / delete)\n"
+            "/add — add a new sound\n/internet — 🌍 search internet: type <code>@{bot} ins: laugh</code> in any chat\n/mysounds — your sounds (play / delete)\n"
             "/popular — most used sounds\n/myid — show my Telegram ID\n/language — 🌐 choose language\n/cancel — stop adding\n\n"
             "🌍 Every sound is <b>public</b>: anyone can search and send any sound, whoever uploaded it. Only the uploader (or an admin) can delete it.\n\nLimits: voice/audio/video, max 20 MB, max 60 seconds. Videos are converted to audio. You can also send the media first with a caption — the caption becomes the title."
         ),
@@ -255,15 +264,15 @@ TEXT = {
             "በማንኛውም <b>ቻት</b> ውስጥ ጽፍ፦\n<code>@{bot} ins: laugh</code>\n"
             "ከዚያ ድምፁን ለመላክ ንካው።\n\n"
             "• ያለ ቅድመ-ቃል = መጀመሪያ የዚህ ቦት ድምፆች፣ ከዚያ ለተመሳሳይ ቃል የኢንተርኔት ድምፆች፦ <code>@{bot} laugh</code>\n"
-            "• <code>ins:</code> = ኢንተርኔት ብቻ (myinstants.com)\n"
+            "• <code>ins:</code> = ኢንተርኔት ብቻ (internet)\n"
             "• <code>web:</code> ደግሞ ይሠራል፦ <code>@{bot} web: bruh</code>\n\n"
             "እዚህም <code>/internet bruh</code> ብለህ መላክ ትችላለህ።\n\n"
-            "የኢንተርኔት ድምፆች ከ myinstants.com ይላካሉ — በዚህ ቦት ውስጥ አይቀመጡም።"
+            "የኢንተርኔት ድምፆች ከ ኢንተርኔት ይላካሉ — በዚህ ቦት ውስጥ አይቀመጡም።"
         ),
         "internet_none": "🌍 ለ <b>{query}</b> የኢንተርኔት ድምፅ አልተገኘም። ሌላ ቃል ሞክር።",
         "internet_failed": "🌍 የኢንተርኔት ፍለጋው አሁን አልሠራም። ከአንድ ደቂቃ በኋላ እንደገና ሞክር።",
         "internet_hint_title": "🌍 ከ ins: በኋላ ቃል ጽፍ",
-        "internet_hint": "ምሳሌ፦ @{bot} ins: laugh — myinstants.com ይፈልጋል",
+        "internet_hint": "ምሳሌ፦ @{bot} ins: laugh — ኢንተርኔት ይፈልጋል",
         "internet_no_title": "🌍 የኢንተርኔት ድምፅ አልተገኘም",
         "internet_no_desc": "ሌላ ቃል ሞክር",
         "internet_fail_title": "🌍 የኢንተርኔት ፍለጋ አልሠራም",
@@ -284,7 +293,7 @@ TEXT = {
             "2️⃣ ድምፁን ለመላክ ንካው።\n"
             "3️⃣ የቦቱ ድምፆች መጀመሪያ፣ የኢንተርኔት ድምፆች ከዚያ። ባዶ ፍለጋ ታዋቂ ድምፆችን ያሳያል። <code>ins: laugh</code> = ኢንተርኔት ብቻ።\n\n"
             "<b>ትዕዛዞች</b>\n"
-            "/add — አዲስ ድምፅ ጨምር\n/internet — 🌍 myinstants.com ፈልግ፦ በማንኛውም ቻት <code>@{bot} ins: laugh</code> ጽፍ\n/mysounds — ድምፆችህ (አጫውት / ሰርዝ)\n"
+            "/add — አዲስ ድምፅ ጨምር\n/internet — 🌍 ኢንተርኔት ፈልግ፦ በማንኛውም ቻት <code>@{bot} ins: laugh</code> ጽፍ\n/mysounds — ድምፆችህ (አጫውት / ሰርዝ)\n"
             "/popular — በጣም የተጠቀሙ ድምፆች\n/myid — የቴሌግራም IDዬን አሳይ\n/language — 🌐 choose language\n/cancel — መጨመር አቁም\n\n"
             "🌍 ሁሉም ድምፆች ለሁሉም ክፍት ናቸው፦ ማንኛውም ሰው ማንኛውንም ድምፅ ፈልጎ መላክ ይችላል። መሰረዝ የሚችለው የጫነው ሰው ወይም አስተዳዳሪ ብቻ ነው።\n\nገደብ፦ ድምፅ/ኦዲዮ/ቪዲዮ፣ ከፍተኛ 20 MB፣ 60 ሰከንድ።"
         ),
@@ -362,11 +371,11 @@ TEXT.update({
         "banned": "🚫 Booti kana fayyadamuu irraa dhorkamteetta.",
         "not_admin": "⛔ Admin qofaaf.\nID Telegram kee <code>{uid}</code> dha.\n/myid ergi. Abbaan ID kana ADMIN_IDS keessa galchee deebisee erguu qaba.",
         "myid": "🆔 ID Telegram kee: <code>{uid}</code>\nMaqaa fayyadamaa: {username}\nAdmin: {admin}",
-        "internet_help": "🌍 <b>Interneetii irraa sagalee barbaadi</b>\n\nChaata <b>kamiyyuu</b> keessatti barreessi:\n<code>@{bot} ins: laugh</code>\nsana booda sagalee erguuf tuqi.\n\n• Mallattoo malee = dura sagalee booti kanaa, sana booda sagalee interneetii jecha sanaaf: <code>@{bot} laugh</code>\n• <code>ins:</code> = interneetii qofa (myinstants.com)\n• <code>web:</code> ni hojjeta: <code>@{bot} web: bruh</code>\n\nAsittis <code>/internet bruh</code> erguu dandeessa.\n\nSagaleewwan interneetii myinstants.com irraa ergamu — booti kana keessatti hin kuufaman.",
+        "internet_help": "🌍 <b>Interneetii irraa sagalee barbaadi</b>\n\nChaata <b>kamiyyuu</b> keessatti barreessi:\n<code>@{bot} ins: laugh</code>\nsana booda sagalee erguuf tuqi.\n\n• Mallattoo malee = dura sagalee booti kanaa, sana booda sagalee interneetii jecha sanaaf: <code>@{bot} laugh</code>\n• <code>ins:</code> = interneetii qofa (internet)\n• <code>web:</code> ni hojjeta: <code>@{bot} web: bruh</code>\n\nAsittis <code>/internet bruh</code> erguu dandeessa.\n\nSagaleewwan interneetii internet irraa ergamu — booti kana keessatti hin kuufaman.",
         "internet_none": "🌍 <b>{query}</b> dhaaf sagaleen interneetii hin argamne. Jecha biraa yaali.",
         "internet_failed": "🌍 Barbaachi interneetii amma hin milkoofne. Daqiiqaa tokko booda irra deebi'ii yaali.",
         "internet_hint_title": "🌍 ins: booda jecha barreessi",
-        "internet_hint": "Fakkeenya: @{bot} ins: laugh — myinstants.com barbaada",
+        "internet_hint": "Fakkeenya: @{bot} ins: laugh — internet barbaada",
         "internet_no_title": "🌍 Sagaleen interneetii hin argamne",
         "internet_no_desc": "Jecha biraa yaali",
         "internet_fail_title": "🌍 Barbaachi interneetii hin milkoofne",
@@ -374,7 +383,7 @@ TEXT.update({
         "inline_hint_title": "🔍 Barbaaduuf jecha barreessi",
         "inline_hint_desc": "Fakkeenya: @{bot} laugh — sagalee booti + interneetii",
         "admin_help": "\n\n👑 <b>Admin</b>\n/admin — daashboordii (Stats, Users, Sounds, Top, Recent, Broadcast, Ban/Unban)\n/stats — istaatistiksii\n/broadcast &lt;barreeffama&gt; — fayyadamtoota hundaaf ergi\n/ban &lt;user_id&gt; — fayyadamaa dhorki\n/unban &lt;user_id&gt; — dhorkaa kaasi\n/userinfo &lt;user_id&gt; — odeeffannoo fayyadamaa\n/allsounds — tarree sagaleewwanii, kamiyyuu haqi",
-        "help": "❓ <b>Akkamitti fayyadamna</b>\n\n1️⃣ Chaata <b>kamiyyuu</b> keessatti <code>@{bot}</code> + jecha barreessi, fkn <code>@{bot} laugh</code>\n2️⃣ Sagalee erguuf tuqi.\n3️⃣ Sagalee booti dura, interneetii booda. Barbaachi duwwaan beekamoo agarsiisa. <code>ins: laugh</code> = interneetii qofa.\n\n<b>Ajajawwan</b>\n/add — sagalee haaraa dabali\n/internet — 🌍 myinstants.com barbaadi\n/mysounds — sagaleewwan kee\n/popular — sagaleewwan baay'ee fayyadaman\n/myid — ID koo agarsiisi\n/language — 🌐 afaan filadhu\n/cancel — dabaluu dhaabi\n\n🌍 Sagaleen hundi <b>ummataaf banaa</b> dha. Haquu kan danda'u olkaa'aa yookaan admin qofa.\n\nDaangaa: sagalee/audio/viidiyoo, hanga 20 MB, sekondii 60. Viidiyoon gara sagaleetti jijjiirama.",
+        "help": "❓ <b>Akkamitti fayyadamna</b>\n\n1️⃣ Chaata <b>kamiyyuu</b> keessatti <code>@{bot}</code> + jecha barreessi, fkn <code>@{bot} laugh</code>\n2️⃣ Sagalee erguuf tuqi.\n3️⃣ Sagalee booti dura, interneetii booda. Barbaachi duwwaan beekamoo agarsiisa. <code>ins: laugh</code> = interneetii qofa.\n\n<b>Ajajawwan</b>\n/add — sagalee haaraa dabali\n/internet — 🌍 internet barbaadi\n/mysounds — sagaleewwan kee\n/popular — sagaleewwan baay'ee fayyadaman\n/myid — ID koo agarsiisi\n/language — 🌐 afaan filadhu\n/cancel — dabaluu dhaabi\n\n🌍 Sagaleen hundi <b>ummataaf banaa</b> dha. Haquu kan danda'u olkaa'aa yookaan admin qofa.\n\nDaangaa: sagalee/audio/viidiyoo, hanga 20 MB, sekondii 60. Viidiyoon gara sagaleetti jijjiirama.",
     },
     "zh": {
         "welcome": "👋 欢迎来到 <b>Voice Fun</b>！🔊🎉\n你在每个聊天里的音效板——搜索搞笑表情包声音，随处发送。\n\n1️⃣ 在任何聊天输入 <code>@{bot} laugh</code>，点一个声音发送。\n🌍 互联网声音也会自动出现。\n➕ 添加你自己的语音、音频或视频（视频自动转音频）。\n🌍 所有声音都是公开的——每个人都能使用每个声音。\n\n👇 下方按钮：➕ 添加声音 · 🎧 我的声音 · 🔥 热门 · 🌍 互联网声音 · ❓ 帮助 · 🌐 语言",
@@ -404,11 +413,11 @@ TEXT.update({
         "banned": "🚫 你已被禁止使用这个机器人。",
         "not_admin": "⛔ 仅限管理员。\n你的 Telegram ID 是 <code>{uid}</code>。\n发送 /myid 查看。所有者必须把此 ID 放入 ADMIN_IDS 并重新部署。",
         "myid": "🆔 你的 Telegram ID：<code>{uid}</code>\n用户名：{username}\n管理员：{admin}",
-        "internet_help": "🌍 <b>从互联网搜索声音</b>\n\n在<b>任何聊天</b>中输入：\n<code>@{bot} ins: laugh</code>\n然后点一个声音发送。\n\n• 不加前缀 = 先显示本机器人的公开声音，再显示同一词的互联网声音：<code>@{bot} laugh</code>\n• <code>ins:</code> = 仅互联网（myinstants.com）\n• <code>web:</code> 也可以：<code>@{bot} web: bruh</code>\n\n在这里也可以发送 <code>/internet bruh</code>。\n\n互联网声音来自 myinstants.com — 不会保存在本机器人中。",
+        "internet_help": "🌍 <b>从互联网搜索声音</b>\n\n在<b>任何聊天</b>中输入：\n<code>@{bot} ins: laugh</code>\n然后点一个声音发送。\n\n• 不加前缀 = 先显示本机器人的公开声音，再显示同一词的互联网声音：<code>@{bot} laugh</code>\n• <code>ins:</code> = 仅互联网（internet）\n• <code>web:</code> 也可以：<code>@{bot} web: bruh</code>\n\n在这里也可以发送 <code>/internet bruh</code>。\n\n互联网声音来自 internet — 不会保存在本机器人中。",
         "internet_none": "🌍 没有找到 <b>{query}</b> 的互联网声音。换个词试试。",
         "internet_failed": "🌍 互联网搜索现在失败了。一分钟后再试。",
         "internet_hint_title": "🌍 在 ins: 后输入一个词",
-        "internet_hint": "例如：@{bot} ins: laugh — 搜索 myinstants.com",
+        "internet_hint": "例如：@{bot} ins: laugh — 搜索 internet",
         "internet_no_title": "🌍 没找到互联网声音",
         "internet_no_desc": "换个词试试",
         "internet_fail_title": "🌍 互联网搜索失败",
@@ -416,7 +425,7 @@ TEXT.update({
         "inline_hint_title": "🔍 输入一个词搜索",
         "inline_hint_desc": "例如：@{bot} laugh — 机器人声音 + 互联网声音",
         "admin_help": "\n\n👑 <b>管理员</b>\n/admin — 按钮面板（Stats, Users, Sounds, Top, Recent, Broadcast, Ban/Unban）\n/stats — 统计\n/broadcast &lt;文本&gt; — 给所有用户发消息\n/ban &lt;user_id&gt; — 封禁用户\n/unban &lt;user_id&gt; — 解封\n/userinfo &lt;user_id&gt; — 用户详情\n/allsounds — 声音列表，可删除任何声音",
-        "help": "❓ <b>如何使用</b>\n\n1️⃣ 在<b>任何聊天</b>中输入 <code>@{bot}</code> + 一个词，例如 <code>@{bot} laugh</code>\n2️⃣ 点一个声音发送。\n3️⃣ 机器人声音在前，互联网声音在后。空搜索显示热门声音。<code>ins: laugh</code> = 仅互联网。\n\n<b>命令</b>\n/add — 添加新声音\n/internet — 🌍 搜索 myinstants.com\n/mysounds — 你的声音（播放/删除）\n/popular — 最常用的声音\n/myid — 显示我的 Telegram ID\n/language — 🌐 选择语言\n/cancel — 停止添加\n\n🌍 每个声音都是<b>公开的</b>：任何人都能搜索和发送任何声音。只有上传者（或管理员）能删除。\n\n限制：语音/音频/视频，最大 20 MB，最长 60 秒。视频会被转换成音频。",
+        "help": "❓ <b>如何使用</b>\n\n1️⃣ 在<b>任何聊天</b>中输入 <code>@{bot}</code> + 一个词，例如 <code>@{bot} laugh</code>\n2️⃣ 点一个声音发送。\n3️⃣ 机器人声音在前，互联网声音在后。空搜索显示热门声音。<code>ins: laugh</code> = 仅互联网。\n\n<b>命令</b>\n/add — 添加新声音\n/internet — 🌍 搜索 internet\n/mysounds — 你的声音（播放/删除）\n/popular — 最常用的声音\n/myid — 显示我的 Telegram ID\n/language — 🌐 选择语言\n/cancel — 停止添加\n\n🌍 每个声音都是<b>公开的</b>：任何人都能搜索和发送任何声音。只有上传者（或管理员）能删除。\n\n限制：语音/音频/视频，最大 20 MB，最长 60 秒。视频会被转换成音频。",
     },
     "hi": {
         "welcome": "👋 <b>Voice Fun</b> में स्वागत है! 🔊🎉\nहर चैट में आपका साउंडबोर्ड — मज़ेदार मीम आवाज़ें खोजें और कहीं भी भेजें।\n\n1️⃣ किसी भी चैट में <code>@{bot} laugh</code> लिखें, फिर आवाज़ पर टैप करें।\n🌍 इंटरनेट आवाज़ें भी अपने आप आती हैं।\n➕ अपनी वॉइस, ऑडियो या वीडियो जोड़ें (वीडियो अपने आप ऑडियो बनता है)।\n🌍 सभी आवाज़ें सार्वजनिक हैं — हर कोई हर आवाज़ इस्तेमाल कर सकता है।\n\n👇 नीचे के बटन: ➕ आवाज़ जोड़ें · 🎧 मेरी आवाज़ें · 🔥 लोकप्रिय · 🌍 इंटरनेट आवाज़ें · ❓ मदद · 🌐 भाषा",
@@ -446,11 +455,11 @@ TEXT.update({
         "banned": "🚫 आपको इस बॉट का इस्तेमाल करने से रोका गया है।",
         "not_admin": "⛔ केवल Admin।\nआपकी Telegram ID <code>{uid}</code> है।\n/myid भेजें। मालिक को यह ID ADMIN_IDS में डालकर फिर से डिप्लॉय करना होगा।",
         "myid": "🆔 आपकी Telegram ID: <code>{uid}</code>\nयूज़रनेम: {username}\nAdmin: {admin}",
-        "internet_help": "🌍 <b>इंटरनेट से आवाज़ें खोजें</b>\n\n<b>किसी भी चैट</b> में लिखें:\n<code>@{bot} ins: laugh</code>\nफिर भेजने के लिए आवाज़ पर टैप करें।\n\n• बिना उपसर्ग = पहले इस बॉट की सार्वजनिक आवाज़ें, फिर उसी शब्द की इंटरनेट आवाज़ें: <code>@{bot} laugh</code>\n• <code>ins:</code> = केवल इंटरनेट (myinstants.com)\n• <code>web:</code> भी चलता है: <code>@{bot} web: bruh</code>\n\nयहाँ <code>/internet bruh</code> भी भेज सकते हैं।\n\nइंटरनेट आवाज़ें myinstants.com से आती हैं — इस बॉट में सेव नहीं होतीं।",
+        "internet_help": "🌍 <b>इंटरनेट से आवाज़ें खोजें</b>\n\n<b>किसी भी चैट</b> में लिखें:\n<code>@{bot} ins: laugh</code>\nफिर भेजने के लिए आवाज़ पर टैप करें।\n\n• बिना उपसर्ग = पहले इस बॉट की सार्वजनिक आवाज़ें, फिर उसी शब्द की इंटरनेट आवाज़ें: <code>@{bot} laugh</code>\n• <code>ins:</code> = केवल इंटरनेट (internet)\n• <code>web:</code> भी चलता है: <code>@{bot} web: bruh</code>\n\nयहाँ <code>/internet bruh</code> भी भेज सकते हैं।\n\nइंटरनेट आवाज़ें internet से आती हैं — इस बॉट में सेव नहीं होतीं।",
         "internet_none": "🌍 <b>{query}</b> के लिए इंटरनेट आवाज़ नहीं मिली। दूसरा शब्द आज़माएँ।",
         "internet_failed": "🌍 इंटरनेट खोज अभी विफल हुई। एक मिनट बाद फिर कोशिश करें।",
         "internet_hint_title": "🌍 ins: के बाद शब्द लिखें",
-        "internet_hint": "उदाहरण: @{bot} ins: laugh — myinstants.com खोजता है",
+        "internet_hint": "उदाहरण: @{bot} ins: laugh — internet खोजता है",
         "internet_no_title": "🌍 इंटरनेट आवाज़ नहीं मिली",
         "internet_no_desc": "दूसरा शब्द आज़माएँ",
         "internet_fail_title": "🌍 इंटरनेट खोज विफल",
@@ -458,7 +467,7 @@ TEXT.update({
         "inline_hint_title": "🔍 खोजने के लिए शब्द लिखें",
         "inline_hint_desc": "उदाहरण: @{bot} laugh — बॉट + इंटरनेट आवाज़ें",
         "admin_help": "\n\n👑 <b>Admin</b>\n/admin — डैशबोर्ड (Stats, Users, Sounds, Top, Recent, Broadcast, Ban/Unban)\n/stats — आँकड़े\n/broadcast &lt;टेक्स्ट&gt; — सभी यूज़र को भेजें\n/ban &lt;user_id&gt; — यूज़र रोकें\n/unban &lt;user_id&gt; — रोक हटाएँ\n/userinfo &lt;user_id&gt; — यूज़र विवरण\n/allsounds — आवाज़ों की सूची, कोई भी हटाएँ",
-        "help": "❓ <b>कैसे इस्तेमाल करें</b>\n\n1️⃣ <b>किसी भी चैट</b> में <code>@{bot}</code> + शब्द लिखें, जैसे <code>@{bot} laugh</code>\n2️⃣ भेजने के लिए आवाज़ पर टैप करें।\n3️⃣ बॉट आवाज़ें पहले, इंटरनेट बाद में। खाली खोज लोकप्रिय दिखाती है। <code>ins: laugh</code> = केवल इंटरनेट।\n\n<b>कमांड</b>\n/add — नई आवाज़ जोड़ें\n/internet — 🌍 myinstants.com खोजें\n/mysounds — आपकी आवाज़ें\n/popular — सबसे ज़्यादा इस्तेमाल आवाज़ें\n/myid — मेरी Telegram ID\n/language — 🌐 भाषा चुनें\n/cancel — जोड़ना रोकें\n\n🌍 हर आवाज़ <b>सार्वजनिक</b> है। हटाना केवल अपलोडर या Admin कर सकता है।\n\nसीमा: वॉइस/ऑडियो/वीडियो, अधिकतम 20 MB, 60 सेकंड। वीडियो ऑडियो में बदलता है।",
+        "help": "❓ <b>कैसे इस्तेमाल करें</b>\n\n1️⃣ <b>किसी भी चैट</b> में <code>@{bot}</code> + शब्द लिखें, जैसे <code>@{bot} laugh</code>\n2️⃣ भेजने के लिए आवाज़ पर टैप करें।\n3️⃣ बॉट आवाज़ें पहले, इंटरनेट बाद में। खाली खोज लोकप्रिय दिखाती है। <code>ins: laugh</code> = केवल इंटरनेट।\n\n<b>कमांड</b>\n/add — नई आवाज़ जोड़ें\n/internet — 🌍 internet खोजें\n/mysounds — आपकी आवाज़ें\n/popular — सबसे ज़्यादा इस्तेमाल आवाज़ें\n/myid — मेरी Telegram ID\n/language — 🌐 भाषा चुनें\n/cancel — जोड़ना रोकें\n\n🌍 हर आवाज़ <b>सार्वजनिक</b> है। हटाना केवल अपलोडर या Admin कर सकता है।\n\nसीमा: वॉइस/ऑडियो/वीडियो, अधिकतम 20 MB, 60 सेकंड। वीडियो ऑडियो में बदलता है।",
     },
     "es": {
         "welcome": "👋 ¡Bienvenido a <b>Voice Fun</b>! 🔊🎉\nTu tablero de sonidos en cada chat: busca sonidos de memes y envíalos a cualquier parte.\n\n1️⃣ En cualquier chat escribe <code>@{bot} laugh</code> y toca un sonido.\n🌍 Los sonidos de internet aparecen automáticamente.\n➕ Añade tu voz, audio o video (el video se convierte en audio solo).\n🌍 Todos los sonidos son públicos: cualquiera puede usar cada sonido.\n\n👇 Botones de abajo: ➕ Añadir sonido · 🎧 Mis sonidos · 🔥 Populares · 🌍 Sonidos de internet · ❓ Ayuda · 🌐 Idioma",
@@ -488,11 +497,11 @@ TEXT.update({
         "banned": "🚫 Estás bloqueado en este bot.",
         "not_admin": "⛔ Solo Admin.\nTu ID de Telegram es <code>{uid}</code>.\nEnvía /myid. El dueño debe poner este ID en ADMIN_IDS y redesplegar.",
         "myid": "🆔 Tu ID de Telegram: <code>{uid}</code>\nUsuario: {username}\nAdmin: {admin}",
-        "internet_help": "🌍 <b>Buscar sonidos en internet</b>\n\nEn <b>cualquier chat</b> escribe:\n<code>@{bot} ins: laugh</code>\ny toca un sonido para enviarlo.\n\n• Sin prefijo = sonidos públicos del bot primero, luego internet: <code>@{bot} laugh</code>\n• <code>ins:</code> = solo internet (myinstants.com)\n• <code>web:</code> también funciona: <code>@{bot} web: bruh</code>\n\nAquí también puedes enviar <code>/internet bruh</code>.\n\nLos sonidos de internet vienen de myinstants.com — no se guardan en este bot.",
+        "internet_help": "🌍 <b>Buscar sonidos en internet</b>\n\nEn <b>cualquier chat</b> escribe:\n<code>@{bot} ins: laugh</code>\ny toca un sonido para enviarlo.\n\n• Sin prefijo = sonidos públicos del bot primero, luego internet: <code>@{bot} laugh</code>\n• <code>ins:</code> = solo internet (internet)\n• <code>web:</code> también funciona: <code>@{bot} web: bruh</code>\n\nAquí también puedes enviar <code>/internet bruh</code>.\n\nLos sonidos de internet vienen de internet — no se guardan en este bot.",
         "internet_none": "🌍 No se encontraron sonidos de internet para <b>{query}</b>. Prueba otra palabra.",
         "internet_failed": "🌍 La búsqueda de internet falló ahora. Inténtalo en un minuto.",
         "internet_hint_title": "🌍 Escribe una palabra tras ins:",
-        "internet_hint": "Ejemplo: @{bot} ins: laugh — busca en myinstants.com",
+        "internet_hint": "Ejemplo: @{bot} ins: laugh — busca en internet",
         "internet_no_title": "🌍 Sin sonidos de internet",
         "internet_no_desc": "Prueba otra palabra",
         "internet_fail_title": "🌍 Búsqueda de internet fallida",
@@ -500,7 +509,7 @@ TEXT.update({
         "inline_hint_title": "🔍 Escribe una palabra para buscar",
         "inline_hint_desc": "Ejemplo: @{bot} laugh — bot + internet",
         "admin_help": "\n\n👑 <b>Admin</b>\n/admin — panel (Stats, Users, Sounds, Top, Recent, Broadcast, Ban/Unban)\n/stats — estadísticas\n/broadcast &lt;texto&gt; — mensaje a todos\n/ban &lt;user_id&gt; — bloquear\n/unban &lt;user_id&gt; — desbloquear\n/userinfo &lt;user_id&gt; — detalles\n/allsounds — lista, borrar cualquiera",
-        "help": "❓ <b>Cómo usar</b>\n\n1️⃣ En <b>cualquier chat</b> escribe <code>@{bot}</code> + palabra, ej. <code>@{bot} laugh</code>\n2️⃣ Toca un sonido para enviarlo.\n3️⃣ Sonidos del bot primero, internet después. Vacío = populares. <code>ins: laugh</code> = solo internet.\n\n<b>Comandos</b>\n/add — añadir sonido\n/internet — 🌍 buscar en myinstants.com\n/mysounds — tus sonidos\n/popular — más usados\n/myid — mi ID\n/language — 🌐 elegir idioma\n/cancel — parar\n\n🌍 Cada sonido es <b>público</b>. Solo quien lo subió o un Admin puede borrarlo.\n\nLímites: voz/audio/video, máx. 20 MB, 60 segundos. El video se convierte a audio.",
+        "help": "❓ <b>Cómo usar</b>\n\n1️⃣ En <b>cualquier chat</b> escribe <code>@{bot}</code> + palabra, ej. <code>@{bot} laugh</code>\n2️⃣ Toca un sonido para enviarlo.\n3️⃣ Sonidos del bot primero, internet después. Vacío = populares. <code>ins: laugh</code> = solo internet.\n\n<b>Comandos</b>\n/add — añadir sonido\n/internet — 🌍 buscar en internet\n/mysounds — tus sonidos\n/popular — más usados\n/myid — mi ID\n/language — 🌐 elegir idioma\n/cancel — parar\n\n🌍 Cada sonido es <b>público</b>. Solo quien lo subió o un Admin puede borrarlo.\n\nLímites: voz/audio/video, máx. 20 MB, 60 segundos. El video se convierte a audio.",
     },
     "fr": {
         "welcome": "👋 Bienvenue sur <b>Voice Fun</b> ! 🔊🎉\nTa boîte à sons dans chaque chat : trouve des sons de memes et envoie-les partout.\n\n1️⃣ Dans n'importe quel chat, écris <code>@{bot} laugh</code> et touche un son.\n🌍 Les sons internet apparaissent automatiquement.\n➕ Ajoute ta voix, un audio ou une vidéo (la vidéo devient audio automatiquement).\n🌍 Tous les sons sont publics : tout le monde peut utiliser chaque son.\n\n👇 Boutons ci-dessous : ➕ Ajouter un son · 🎧 Mes sons · 🔥 Populaires · 🌍 Sons internet · ❓ Aide · 🌐 Langue",
@@ -530,11 +539,11 @@ TEXT.update({
         "banned": "🚫 Tu es banni de ce bot.",
         "not_admin": "⛔ Admin seulement.\nTon ID Telegram est <code>{uid}</code>.\nEnvoie /myid. Le propriétaire doit mettre cet ID dans ADMIN_IDS et redéployer.",
         "myid": "🆔 Ton ID Telegram : <code>{uid}</code>\nNom d'utilisateur : {username}\nAdmin : {admin}",
-        "internet_help": "🌍 <b>Chercher des sons sur internet</b>\n\nDans <b>n'importe quel chat</b> écris :\n<code>@{bot} ins: laugh</code>\npuis touche un son pour l'envoyer.\n\n• Sans préfixe = sons publics du bot d'abord, puis internet : <code>@{bot} laugh</code>\n• <code>ins:</code> = internet seulement (myinstants.com)\n• <code>web:</code> marche aussi : <code>@{bot} web: bruh</code>\n\nIci tu peux aussi envoyer <code>/internet bruh</code>.\n\nLes sons internet viennent de myinstants.com — ils ne sont pas enregistrés dans ce bot.",
+        "internet_help": "🌍 <b>Chercher des sons sur internet</b>\n\nDans <b>n'importe quel chat</b> écris :\n<code>@{bot} ins: laugh</code>\npuis touche un son pour l'envoyer.\n\n• Sans préfixe = sons publics du bot d'abord, puis internet : <code>@{bot} laugh</code>\n• <code>ins:</code> = internet seulement (internet)\n• <code>web:</code> marche aussi : <code>@{bot} web: bruh</code>\n\nIci tu peux aussi envoyer <code>/internet bruh</code>.\n\nLes sons internet viennent de internet — ils ne sont pas enregistrés dans ce bot.",
         "internet_none": "🌍 Aucun son internet pour <b>{query}</b>. Essaie un autre mot.",
         "internet_failed": "🌍 La recherche internet a échoué. Réessaie dans une minute.",
         "internet_hint_title": "🌍 Écris un mot après ins:",
-        "internet_hint": "Exemple : @{bot} ins: laugh — cherche myinstants.com",
+        "internet_hint": "Exemple : @{bot} ins: laugh — cherche internet",
         "internet_no_title": "🌍 Aucun son internet",
         "internet_no_desc": "Essaie un autre mot",
         "internet_fail_title": "🌍 Recherche internet échouée",
@@ -542,7 +551,7 @@ TEXT.update({
         "inline_hint_title": "🔍 Écris un mot pour chercher",
         "inline_hint_desc": "Exemple : @{bot} laugh — bot + internet",
         "admin_help": "\n\n👑 <b>Admin</b>\n/admin — panneau (Stats, Users, Sounds, Top, Recent, Broadcast, Ban/Unban)\n/stats — statistiques\n/broadcast &lt;texte&gt; — message à tous\n/ban &lt;user_id&gt; — bannir\n/unban &lt;user_id&gt; — débannir\n/userinfo &lt;user_id&gt; — détails\n/allsounds — liste, supprimer n'importe lequel",
-        "help": "❓ <b>Comment utiliser</b>\n\n1️⃣ Dans <b>n'importe quel chat</b> écris <code>@{bot}</code> + un mot, ex. <code>@{bot} laugh</code>\n2️⃣ Touche un son pour l'envoyer.\n3️⃣ Sons du bot d'abord, internet ensuite. Vide = populaires. <code>ins: laugh</code> = internet seulement.\n\n<b>Commandes</b>\n/add — ajouter un son\n/internet — 🌍 chercher myinstants.com\n/mysounds — tes sons\n/popular — les plus utilisés\n/myid — mon ID\n/language — 🌐 choisir la langue\n/cancel — arrêter\n\n🌍 Chaque son est <b>public</b>. Seul l'auteur ou un Admin peut le supprimer.\n\nLimites : voix/audio/vidéo, max 20 MB, 60 secondes. La vidéo devient audio.",
+        "help": "❓ <b>Comment utiliser</b>\n\n1️⃣ Dans <b>n'importe quel chat</b> écris <code>@{bot}</code> + un mot, ex. <code>@{bot} laugh</code>\n2️⃣ Touche un son pour l'envoyer.\n3️⃣ Sons du bot d'abord, internet ensuite. Vide = populaires. <code>ins: laugh</code> = internet seulement.\n\n<b>Commandes</b>\n/add — ajouter un son\n/internet — 🌍 chercher internet\n/mysounds — tes sons\n/popular — les plus utilisés\n/myid — mon ID\n/language — 🌐 choisir la langue\n/cancel — arrêter\n\n🌍 Chaque son est <b>public</b>. Seul l'auteur ou un Admin peut le supprimer.\n\nLimites : voix/audio/vidéo, max 20 MB, 60 secondes. La vidéo devient audio.",
     },
     "ar": {
         "welcome": "👋 مرحبًا بك في <b>Voice Fun</b>! 🔊🎉\nلوحة الأصوات في كل محادثة — ابحث عن أصوات الميم المضحكة وأرسلها في أي مكان.\n\n1️⃣ في أي محادثة اكتب <code>@{bot} laugh</code> ثم اضغط صوتًا لإرساله.\n🌍 أصوات الإنترنت تظهر تلقائيًا أيضًا.\n➕ أضف صوتك أو ملفًا صوتيًا أو فيديو (يتحول الفيديو إلى صوت تلقائيًا).\n🌍 كل الأصوات عامة — يمكن للجميع استخدام كل صوت.\n\n👇 الأزرار بالأسفل: ➕ إضافة صوت · 🎧 أصواتي · 🔥 الشائعة · 🌍 أصوات الإنترنت · ❓ مساعدة · 🌐 اللغة",
@@ -572,11 +581,11 @@ TEXT.update({
         "banned": "🚫 أنت محظور من هذا البوت.",
         "not_admin": "⛔ للمشرف فقط.\nمعرفك في تيليجرام <code>{uid}</code>.\nأرسل /myid. يجب على المالك وضع هذا المعرف في ADMIN_IDS وإعادة النشر.",
         "myid": "🆔 معرفك في تيليجرام: <code>{uid}</code>\nاسم المستخدم: {username}\nمشرف: {admin}",
-        "internet_help": "🌍 <b>ابحث عن أصوات من الإنترنت</b>\n\nفي <b>أي محادثة</b> اكتب:\n<code>@{bot} ins: laugh</code>\nثم اضغط صوتًا لإرساله.\n\n• بدون بادئة = أصوات البوت العامة أولًا ثم الإنترنت: <code>@{bot} laugh</code>\n• <code>ins:</code> = الإنترنت فقط (myinstants.com)\n• <code>web:</code> يعمل أيضًا: <code>@{bot} web: bruh</code>\n\nهنا يمكنك أيضًا إرسال <code>/internet bruh</code>.\n\nأصوات الإنترنت من myinstants.com — لا تُحفظ في هذا البوت.",
+        "internet_help": "🌍 <b>ابحث عن أصوات من الإنترنت</b>\n\nفي <b>أي محادثة</b> اكتب:\n<code>@{bot} ins: laugh</code>\nثم اضغط صوتًا لإرساله.\n\n• بدون بادئة = أصوات البوت العامة أولًا ثم الإنترنت: <code>@{bot} laugh</code>\n• <code>ins:</code> = الإنترنت فقط (internet)\n• <code>web:</code> يعمل أيضًا: <code>@{bot} web: bruh</code>\n\nهنا يمكنك أيضًا إرسال <code>/internet bruh</code>.\n\nأصوات الإنترنت من internet — لا تُحفظ في هذا البوت.",
         "internet_none": "🌍 لم يتم العثور على أصوات إنترنت لـ <b>{query}</b>. جرّب كلمة أخرى.",
         "internet_failed": "🌍 فشل بحث الإنترنت الآن. حاول بعد دقيقة.",
         "internet_hint_title": "🌍 اكتب كلمة بعد ins:",
-        "internet_hint": "مثال: @{bot} ins: laugh — يبحث في myinstants.com",
+        "internet_hint": "مثال: @{bot} ins: laugh — يبحث في internet",
         "internet_no_title": "🌍 لا أصوات إنترنت",
         "internet_no_desc": "جرّب كلمة أخرى",
         "internet_fail_title": "🌍 فشل بحث الإنترنت",
@@ -584,7 +593,7 @@ TEXT.update({
         "inline_hint_title": "🔍 اكتب كلمة للبحث",
         "inline_hint_desc": "مثال: @{bot} laugh — البوت + الإنترنت",
         "admin_help": "\n\n👑 <b>المشرف</b>\n/admin — لوحة (Stats, Users, Sounds, Top, Recent, Broadcast, Ban/Unban)\n/stats — إحصائيات\n/broadcast &lt;نص&gt; — رسالة للجميع\n/ban &lt;user_id&gt; — حظر\n/unban &lt;user_id&gt; — رفع الحظر\n/userinfo &lt;user_id&gt; — تفاصيل\n/allsounds — القائمة، حذف أي صوت",
-        "help": "❓ <b>كيفية الاستخدام</b>\n\n1️⃣ في <b>أي محادثة</b> اكتب <code>@{bot}</code> + كلمة، مثال <code>@{bot} laugh</code>\n2️⃣ اضغط صوتًا لإرساله.\n3️⃣ أصوات البوت أولًا ثم الإنترنت. فارغ = الشائعة. <code>ins: laugh</code> = الإنترنت فقط.\n\n<b>الأوامر</b>\n/add — إضافة صوت\n/internet — 🌍 بحث myinstants.com\n/mysounds — أصواتك\n/popular — الأكثر استخدامًا\n/myid — معرفي\n/language — 🌐 اختيار اللغة\n/cancel — إيقاف\n\n🌍 كل صوت <b>عام</b>. الحذف للرافع أو المشرف فقط.\n\nالحدود: صوت/أوديو/فيديو، حد أقصى 20 MB و60 ثانية. الفيديو يتحول إلى أوديو.",
+        "help": "❓ <b>كيفية الاستخدام</b>\n\n1️⃣ في <b>أي محادثة</b> اكتب <code>@{bot}</code> + كلمة، مثال <code>@{bot} laugh</code>\n2️⃣ اضغط صوتًا لإرساله.\n3️⃣ أصوات البوت أولًا ثم الإنترنت. فارغ = الشائعة. <code>ins: laugh</code> = الإنترنت فقط.\n\n<b>الأوامر</b>\n/add — إضافة صوت\n/internet — 🌍 بحث internet\n/mysounds — أصواتك\n/popular — الأكثر استخدامًا\n/myid — معرفي\n/language — 🌐 اختيار اللغة\n/cancel — إيقاف\n\n🌍 كل صوت <b>عام</b>. الحذف للرافع أو المشرف فقط.\n\nالحدود: صوت/أوديو/فيديو، حد أقصى 20 MB و60 ثانية. الفيديو يتحول إلى أوديو.",
     },
     "bn": {
         "welcome": "👋 <b>Voice Fun</b>-এ স্বাগতম! 🔊🎉\nপ্রতিটি চ্যাটে আপনার সাউন্ডবোর্ড — মজার মিম সাউন্ড খুঁজে যেকোনো জায়গায় পাঠান।\n\n1️⃣ যেকোনো চ্যাটে <code>@{bot} laugh</code> লিখে একটি সাউন্ডে ট্যাপ করুন।\n🌍 ইন্টারনেট সাউন্ডও নিজে নিজে আসে।\n➕ নিজের ভয়েস, অডিও বা ভিডিও যোগ করুন (ভিডিও নিজে নিজে অডিও হয়)।\n🌍 সব সাউন্ড পাবলিক — সবাই প্রতিটি সাউন্ড ব্যবহার করতে পারে।\n\n👇 নিচের বোতাম: ➕ সাউন্ড যোগ করুন · 🎧 আমার সাউন্ড · 🔥 জনপ্রিয় · 🌍 ইন্টারনেট সাউন্ড · ❓ সাহায্য · 🌐 ভাষা",
@@ -614,11 +623,11 @@ TEXT.update({
         "banned": "🚫 আপনাকে এই বট ব্যবহারে নিষেধ করা হয়েছে।",
         "not_admin": "⛔ শুধু Admin।\nআপনার Telegram ID <code>{uid}</code>।\n/myid পাঠান। মালিককে এই ID ADMIN_IDS-এ দিয়ে আবার ডিপ্লয় করতে হবে।",
         "myid": "🆔 আপনার Telegram ID: <code>{uid}</code>\nইউজারনেম: {username}\nAdmin: {admin}",
-        "internet_help": "🌍 <b>ইন্টারনেট থেকে সাউন্ড খুঁজুন</b>\n\n<b>যেকোনো চ্যাটে</b> লিখুন:\n<code>@{bot} ins: laugh</code>\nতারপর পাঠাতে সাউন্ডে ট্যাপ করুন।\n\n• প্রিফিক্স ছাড়া = আগে বটের পাবলিক সাউন্ড, তারপর ইন্টারনেট: <code>@{bot} laugh</code>\n• <code>ins:</code> = শুধু ইন্টারনেট (myinstants.com)\n• <code>web:</code> ও কাজ করে: <code>@{bot} web: bruh</code>\n\nএখানে <code>/internet bruh</code> ও পাঠাতে পারেন।\n\nইন্টারনেট সাউন্ড myinstants.com থেকে আসে — এই বটে সেভ হয় না।",
+        "internet_help": "🌍 <b>ইন্টারনেট থেকে সাউন্ড খুঁজুন</b>\n\n<b>যেকোনো চ্যাটে</b> লিখুন:\n<code>@{bot} ins: laugh</code>\nতারপর পাঠাতে সাউন্ডে ট্যাপ করুন।\n\n• প্রিফিক্স ছাড়া = আগে বটের পাবলিক সাউন্ড, তারপর ইন্টারনেট: <code>@{bot} laugh</code>\n• <code>ins:</code> = শুধু ইন্টারনেট (internet)\n• <code>web:</code> ও কাজ করে: <code>@{bot} web: bruh</code>\n\nএখানে <code>/internet bruh</code> ও পাঠাতে পারেন।\n\nইন্টারনেট সাউন্ড internet থেকে আসে — এই বটে সেভ হয় না।",
         "internet_none": "🌍 <b>{query}</b>-এর জন্য ইন্টারনেট সাউন্ড পাওয়া যায়নি। অন্য শব্দ চেষ্টা করুন।",
         "internet_failed": "🌍 ইন্টারনেট খোঁজা এখন ব্যর্থ। এক মিনিট পর চেষ্টা করুন।",
         "internet_hint_title": "🌍 ins:-এর পর শব্দ লিখুন",
-        "internet_hint": "উদাহরণ: @{bot} ins: laugh — myinstants.com খোঁজে",
+        "internet_hint": "উদাহরণ: @{bot} ins: laugh — internet খোঁজে",
         "internet_no_title": "🌍 ইন্টারনেট সাউন্ড নেই",
         "internet_no_desc": "অন্য শব্দ চেষ্টা করুন",
         "internet_fail_title": "🌍 ইন্টারনেট খোঁজা ব্যর্থ",
@@ -626,7 +635,7 @@ TEXT.update({
         "inline_hint_title": "🔍 খুঁজতে শব্দ লিখুন",
         "inline_hint_desc": "উদাহরণ: @{bot} laugh — বট + ইন্টারনেট",
         "admin_help": "\n\n👑 <b>Admin</b>\n/admin — ড্যাশবোর্ড (Stats, Users, Sounds, Top, Recent, Broadcast, Ban/Unban)\n/stats — পরিসংখ্যান\n/broadcast &lt;টেক্সট&gt; — সবাইকে পাঠান\n/ban &lt;user_id&gt; — নিষেধ করুন\n/unban &lt;user_id&gt; — নিষেধ তুলুন\n/userinfo &lt;user_id&gt; — বিবরণ\n/allsounds — তালিকা, যেকোনো মুছুন",
-        "help": "❓ <b>কীভাবে ব্যবহার করবেন</b>\n\n1️⃣ <b>যেকোনো চ্যাটে</b> <code>@{bot}</code> + শব্দ লিখুন, যেমন <code>@{bot} laugh</code>\n2️⃣ পাঠাতে সাউন্ডে ট্যাপ করুন।\n3️⃣ বট সাউন্ড আগে, ইন্টারনেট পরে। খালি = জনপ্রিয়। <code>ins: laugh</code> = শুধু ইন্টারনেট।\n\n<b>কমান্ড</b>\n/add — সাউন্ড যোগ করুন\n/internet — 🌍 myinstants.com খুঁজুন\n/mysounds — আপনার সাউন্ড\n/popular — সবচেয়ে ব্যবহৃত\n/myid — আমার ID\n/language — 🌐 ভাষা বেছে নিন\n/cancel — থামুন\n\n🌍 প্রতিটি সাউন্ড <b>পাবলিক</b>। মুছতে পারে আপলোডকারী বা Admin।\n\nসীমা: ভয়েস/অডিও/ভিডিও, সর্বোচ্চ 20 MB, 60 সেকেন্ড। ভিডিও অডিও হয়।",
+        "help": "❓ <b>কীভাবে ব্যবহার করবেন</b>\n\n1️⃣ <b>যেকোনো চ্যাটে</b> <code>@{bot}</code> + শব্দ লিখুন, যেমন <code>@{bot} laugh</code>\n2️⃣ পাঠাতে সাউন্ডে ট্যাপ করুন।\n3️⃣ বট সাউন্ড আগে, ইন্টারনেট পরে। খালি = জনপ্রিয়। <code>ins: laugh</code> = শুধু ইন্টারনেট।\n\n<b>কমান্ড</b>\n/add — সাউন্ড যোগ করুন\n/internet — 🌍 internet খুঁজুন\n/mysounds — আপনার সাউন্ড\n/popular — সবচেয়ে ব্যবহৃত\n/myid — আমার ID\n/language — 🌐 ভাষা বেছে নিন\n/cancel — থামুন\n\n🌍 প্রতিটি সাউন্ড <b>পাবলিক</b>। মুছতে পারে আপলোডকারী বা Admin।\n\nসীমা: ভয়েস/অডিও/ভিডিও, সর্বোচ্চ 20 MB, 60 সেকেন্ড। ভিডিও অডিও হয়।",
     },
     "pt": {
         "welcome": "👋 Bem-vindo ao <b>Voice Fun</b>! 🔊🎉\nA tua caixa de sons em cada chat — encontra sons de memes e envia-os para qualquer lado.\n\n1️⃣ Em qualquer chat escreve <code>@{bot} laugh</code> e toca num som.\n🌍 Os sons da internet aparecem automaticamente.\n➕ Adiciona a tua voz, áudio ou vídeo (o vídeo vira áudio automaticamente).\n🌍 Todos os sons são públicos — todos podem usar cada som.\n\n👇 Botões abaixo: ➕ Adicionar som · 🎧 Meus sons · 🔥 Populares · 🌍 Sons da internet · ❓ Ajuda · 🌐 Idioma",
@@ -656,11 +665,11 @@ TEXT.update({
         "banned": "🚫 Estás banido deste bot.",
         "not_admin": "⛔ Só Admin.\nO teu ID do Telegram é <code>{uid}</code>.\nEnvia /myid. O dono deve pôr este ID em ADMIN_IDS e reimplantar.",
         "myid": "🆔 O teu ID do Telegram: <code>{uid}</code>\nUtilizador: {username}\nAdmin: {admin}",
-        "internet_help": "🌍 <b>Pesquisar sons na internet</b>\n\nEm <b>qualquer chat</b> escreve:\n<code>@{bot} ins: laugh</code>\ndepois toca num som para enviar.\n\n• Sem prefixo = sons públicos do bot primeiro, depois internet: <code>@{bot} laugh</code>\n• <code>ins:</code> = só internet (myinstants.com)\n• <code>web:</code> também funciona: <code>@{bot} web: bruh</code>\n\nAqui também podes enviar <code>/internet bruh</code>.\n\nSons da internet vêm de myinstants.com — não são guardados neste bot.",
+        "internet_help": "🌍 <b>Pesquisar sons na internet</b>\n\nEm <b>qualquer chat</b> escreve:\n<code>@{bot} ins: laugh</code>\ndepois toca num som para enviar.\n\n• Sem prefixo = sons públicos do bot primeiro, depois internet: <code>@{bot} laugh</code>\n• <code>ins:</code> = só internet (internet)\n• <code>web:</code> também funciona: <code>@{bot} web: bruh</code>\n\nAqui também podes enviar <code>/internet bruh</code>.\n\nSons da internet vêm de internet — não são guardados neste bot.",
         "internet_none": "🌍 Sem sons da internet para <b>{query}</b>. Tenta outra palavra.",
         "internet_failed": "🌍 A pesquisa na internet falhou agora. Tenta daqui a um minuto.",
         "internet_hint_title": "🌍 Escreve uma palavra após ins:",
-        "internet_hint": "Exemplo: @{bot} ins: laugh — pesquisa myinstants.com",
+        "internet_hint": "Exemplo: @{bot} ins: laugh — pesquisa internet",
         "internet_no_title": "🌍 Sem sons da internet",
         "internet_no_desc": "Tenta outra palavra",
         "internet_fail_title": "🌍 Pesquisa na internet falhou",
@@ -668,7 +677,7 @@ TEXT.update({
         "inline_hint_title": "🔍 Escreve uma palavra para pesquisar",
         "inline_hint_desc": "Exemplo: @{bot} laugh — bot + internet",
         "admin_help": "\n\n👑 <b>Admin</b>\n/admin — painel (Stats, Users, Sounds, Top, Recent, Broadcast, Ban/Unban)\n/stats — estatísticas\n/broadcast &lt;texto&gt; — mensagem para todos\n/ban &lt;user_id&gt; — banir\n/unban &lt;user_id&gt; — desbanir\n/userinfo &lt;user_id&gt; — detalhes\n/allsounds — lista, apagar qualquer um",
-        "help": "❓ <b>Como usar</b>\n\n1️⃣ Em <b>qualquer chat</b> escreve <code>@{bot}</code> + palavra, ex. <code>@{bot} laugh</code>\n2️⃣ Toca num som para enviar.\n3️⃣ Sons do bot primeiro, internet depois. Vazio = populares. <code>ins: laugh</code> = só internet.\n\n<b>Comandos</b>\n/add — adicionar som\n/internet — 🌍 pesquisar myinstants.com\n/mysounds — os teus sons\n/popular — mais usados\n/myid — o meu ID\n/language — 🌐 escolher idioma\n/cancel — parar\n\n🌍 Cada som é <b>público</b>. Só quem enviou ou um Admin pode apagar.\n\nLimites: voz/áudio/vídeo, máx. 20 MB, 60 segundos. Vídeo vira áudio.",
+        "help": "❓ <b>Como usar</b>\n\n1️⃣ Em <b>qualquer chat</b> escreve <code>@{bot}</code> + palavra, ex. <code>@{bot} laugh</code>\n2️⃣ Toca num som para enviar.\n3️⃣ Sons do bot primeiro, internet depois. Vazio = populares. <code>ins: laugh</code> = só internet.\n\n<b>Comandos</b>\n/add — adicionar som\n/internet — 🌍 pesquisar internet\n/mysounds — os teus sons\n/popular — mais usados\n/myid — o meu ID\n/language — 🌐 escolher idioma\n/cancel — parar\n\n🌍 Cada som é <b>público</b>. Só quem enviou ou um Admin pode apagar.\n\nLimites: voz/áudio/vídeo, máx. 20 MB, 60 segundos. Vídeo vira áudio.",
     },
     "ru": {
         "welcome": "👋 Добро пожаловать в <b>Voice Fun</b>! 🔊🎉\nТвой саундборд в каждом чате — ищи смешные мем-звуки и отправляй куда угодно.\n\n1️⃣ В любом чате напиши <code>@{bot} laugh</code> и нажми звук.\n🌍 Звуки из интернета появляются автоматически.\n➕ Добавь свой голос, аудио или видео (видео само станет аудио).\n🌍 Все звуки публичные — каждый может использовать каждый звук.\n\n👇 Кнопки ниже: ➕ Добавить звук · 🎧 Мои звуки · 🔥 Популярные · 🌍 Звуки из интернета · ❓ Помощь · 🌐 Язык",
@@ -698,11 +707,11 @@ TEXT.update({
         "banned": "🚫 Тебе запрещён этот бот.",
         "not_admin": "⛔ Только Admin.\nТвой Telegram ID <code>{uid}</code>.\nОтправь /myid. Владелец должен добавить этот ID в ADMIN_IDS и передеплоить.",
         "myid": "🆔 Твой Telegram ID: <code>{uid}</code>\nИмя пользователя: {username}\nAdmin: {admin}",
-        "internet_help": "🌍 <b>Искать звуки в интернете</b>\n\nВ <b>любом чате</b> напиши:\n<code>@{bot} ins: laugh</code>\nзатем нажми звук, чтобы отправить.\n\n• Без префикса = публичные звуки бота сначала, затем интернет: <code>@{bot} laugh</code>\n• <code>ins:</code> = только интернет (myinstants.com)\n• <code>web:</code> тоже работает: <code>@{bot} web: bruh</code>\n\nЗдесь можно отправить <code>/internet bruh</code>.\n\nЗвуки из интернета с myinstants.com — в этом боте не сохраняются.",
+        "internet_help": "🌍 <b>Искать звуки в интернете</b>\n\nВ <b>любом чате</b> напиши:\n<code>@{bot} ins: laugh</code>\nзатем нажми звук, чтобы отправить.\n\n• Без префикса = публичные звуки бота сначала, затем интернет: <code>@{bot} laugh</code>\n• <code>ins:</code> = только интернет (internet)\n• <code>web:</code> тоже работает: <code>@{bot} web: bruh</code>\n\nЗдесь можно отправить <code>/internet bruh</code>.\n\nЗвуки из интернета с internet — в этом боте не сохраняются.",
         "internet_none": "🌍 Звуков из интернета для <b>{query}</b> не найдено. Попробуй другое слово.",
         "internet_failed": "🌍 Поиск в интернете сейчас не удался. Попробуй через минуту.",
         "internet_hint_title": "🌍 Напиши слово после ins:",
-        "internet_hint": "Пример: @{bot} ins: laugh — ищет myinstants.com",
+        "internet_hint": "Пример: @{bot} ins: laugh — ищет internet",
         "internet_no_title": "🌍 Звуков из интернета нет",
         "internet_no_desc": "Попробуй другое слово",
         "internet_fail_title": "🌍 Поиск в интернете не удался",
@@ -710,7 +719,7 @@ TEXT.update({
         "inline_hint_title": "🔍 Напиши слово для поиска",
         "inline_hint_desc": "Пример: @{bot} laugh — бот + интернет",
         "admin_help": "\n\n👑 <b>Admin</b>\n/admin — панель (Stats, Users, Sounds, Top, Recent, Broadcast, Ban/Unban)\n/stats — статистика\n/broadcast &lt;текст&gt; — всем пользователям\n/ban &lt;user_id&gt; — забанить\n/unban &lt;user_id&gt; — разбанить\n/userinfo &lt;user_id&gt; — детали\n/allsounds — список, удалить любой",
-        "help": "❓ <b>Как пользоваться</b>\n\n1️⃣ В <b>любом чате</b> напиши <code>@{bot}</code> + слово, напр. <code>@{bot} laugh</code>\n2️⃣ Нажми звук, чтобы отправить.\n3️⃣ Звуки бота сначала, интернет потом. Пусто = популярные. <code>ins: laugh</code> = только интернет.\n\n<b>Команды</b>\n/add — добавить звук\n/internet — 🌍 искать myinstants.com\n/mysounds — твои звуки\n/popular — самые используемые\n/myid — мой ID\n/language — 🌐 выбрать язык\n/cancel — остановить\n\n🌍 Каждый звук <b>публичный</b>. Удалить может загрузивший или Admin.\n\nЛимиты: голос/аудио/видео, макс. 20 MB, 60 секунд. Видео становится аудио.",
+        "help": "❓ <b>Как пользоваться</b>\n\n1️⃣ В <b>любом чате</b> напиши <code>@{bot}</code> + слово, напр. <code>@{bot} laugh</code>\n2️⃣ Нажми звук, чтобы отправить.\n3️⃣ Звуки бота сначала, интернет потом. Пусто = популярные. <code>ins: laugh</code> = только интернет.\n\n<b>Команды</b>\n/add — добавить звук\n/internet — 🌍 искать internet\n/mysounds — твои звуки\n/popular — самые используемые\n/myid — мой ID\n/language — 🌐 выбрать язык\n/cancel — остановить\n\n🌍 Каждый звук <b>публичный</b>. Удалить может загрузивший или Admin.\n\nЛимиты: голос/аудио/видео, макс. 20 MB, 60 секунд. Видео становится аудио.",
     },
     "ur": {
         "welcome": "👋 <b>Voice Fun</b> میں خوش آمدید! 🔊🎉\nہر چیٹ میں آپ کا ساؤنڈ بورڈ — مزے دار میم آوازیں تلاش کریں اور کہیں بھی بھیجیں۔\n\n1️⃣ کسی بھی چیٹ میں <code>@{bot} laugh</code> لکھیں اور آواز پر ٹیپ کریں۔\n🌍 انٹرنیٹ آوازیں بھی خود بخود آتی ہیں۔\n➕ اپنی آواز، آڈیو یا ویڈیو شامل کریں (ویڈیو خود بخود آڈیو بن جاتا ہے)۔\n🌍 تمام آوازیں عوامی ہیں — ہر کوئی ہر آواز استعمال کر سکتا ہے۔\n\n👇 نیچے کے بٹن: ➕ آواز شامل کریں · 🎧 میری آوازیں · 🔥 مقبول · 🌍 انٹرنیٹ آوازیں · ❓ مدد · 🌐 زبان",
@@ -740,11 +749,11 @@ TEXT.update({
         "banned": "🚫 آپ کو اس بوٹ سے روک دیا گیا ہے۔",
         "not_admin": "⛔ صرف ایڈمن۔\nآپ کی Telegram ID <code>{uid}</code> ہے۔\n/myid بھیجیں۔ مالک کو یہ ID ADMIN_IDS میں ڈال کر دوبارہ ڈیپلائے کرنا ہوگا۔",
         "myid": "🆔 آپ کی Telegram ID: <code>{uid}</code>\nصارف نام: {username}\nایڈمن: {admin}",
-        "internet_help": "🌍 <b>انٹرنیٹ سے آوازیں تلاش کریں</b>\n\n<b>کسی بھی چیٹ</b> میں لکھیں:\n<code>@{bot} ins: laugh</code>\nپھر بھیجنے کے لیے آواز پر ٹیپ کریں۔\n\n• بغیر سابقہ = پہلے بوٹ کی عوامی آوازیں، پھر انٹرنیٹ: <code>@{bot} laugh</code>\n• <code>ins:</code> = صرف انٹرنیٹ (myinstants.com)\n• <code>web:</code> بھی چلتا ہے: <code>@{bot} web: bruh</code>\n\nیہاں <code>/internet bruh</code> بھی بھیج سکتے ہیں۔\n\nانٹرنیٹ آوازیں myinstants.com سے آتی ہیں — اس بوٹ میں محفوظ نہیں ہوتیں۔",
+        "internet_help": "🌍 <b>انٹرنیٹ سے آوازیں تلاش کریں</b>\n\n<b>کسی بھی چیٹ</b> میں لکھیں:\n<code>@{bot} ins: laugh</code>\nپھر بھیجنے کے لیے آواز پر ٹیپ کریں۔\n\n• بغیر سابقہ = پہلے بوٹ کی عوامی آوازیں، پھر انٹرنیٹ: <code>@{bot} laugh</code>\n• <code>ins:</code> = صرف انٹرنیٹ (internet)\n• <code>web:</code> بھی چلتا ہے: <code>@{bot} web: bruh</code>\n\nیہاں <code>/internet bruh</code> بھی بھیج سکتے ہیں۔\n\nانٹرنیٹ آوازیں internet سے آتی ہیں — اس بوٹ میں محفوظ نہیں ہوتیں۔",
         "internet_none": "🌍 <b>{query}</b> کے لیے انٹرنیٹ آواز نہیں ملی۔ دوسرا لفظ آزمائیں۔",
         "internet_failed": "🌍 انٹرنیٹ تلاش ابھی ناکام ہوئی۔ ایک منٹ بعد کوشش کریں۔",
         "internet_hint_title": "🌍 ins: کے بعد لفظ لکھیں",
-        "internet_hint": "مثال: @{bot} ins: laugh — myinstants.com تلاش کرتا ہے",
+        "internet_hint": "مثال: @{bot} ins: laugh — internet تلاش کرتا ہے",
         "internet_no_title": "🌍 انٹرنیٹ آواز نہیں ملی",
         "internet_no_desc": "دوسرا لفظ آزمائیں",
         "internet_fail_title": "🌍 انٹرنیٹ تلاش ناکام",
@@ -752,7 +761,7 @@ TEXT.update({
         "inline_hint_title": "🔍 تلاش کے لیے لفظ لکھیں",
         "inline_hint_desc": "مثال: @{bot} laugh — بوٹ + انٹرنیٹ",
         "admin_help": "\n\n👑 <b>ایڈمن</b>\n/admin — ڈیش بورڈ (Stats, Users, Sounds, Top, Recent, Broadcast, Ban/Unban)\n/stats — اعداد و شمار\n/broadcast &lt;متن&gt; — سب کو بھیجیں\n/ban &lt;user_id&gt; — روکیں\n/unban &lt;user_id&gt; — روک ہٹائیں\n/userinfo &lt;user_id&gt; — تفصیلات\n/allsounds — فہرست، کوئی بھی حذف کریں",
-        "help": "❓ <b>کیسے استعمال کریں</b>\n\n1️⃣ <b>کسی بھی چیٹ</b> میں <code>@{bot}</code> + لفظ لکھیں، مثلاً <code>@{bot} laugh</code>\n2️⃣ بھیجنے کے لیے آواز پر ٹیپ کریں۔\n3️⃣ بوٹ آوازیں پہلے، انٹرنیٹ بعد میں۔ خالی = مقبول۔ <code>ins: laugh</code> = صرف انٹرنیٹ۔\n\n<b>احکامات</b>\n/add — آواز شامل کریں\n/internet — 🌍 myinstants.com تلاش کریں\n/mysounds — آپ کی آوازیں\n/popular — سب سے زیادہ استعمال شدہ\n/myid — میری ID\n/language — 🌐 زبان منتخب کریں\n/cancel — روکیں\n\n🌍 ہر آواز <b>عوامی</b> ہے۔ حذف اپ لوڈر یا ایڈمن کر سکتا ہے۔\n\nحد: وائس/آڈیو/ویڈیو، زیادہ سے زیادہ 20 MB، 60 سیکنڈ۔ ویڈیو آڈیو بنتی ہے۔",
+        "help": "❓ <b>کیسے استعمال کریں</b>\n\n1️⃣ <b>کسی بھی چیٹ</b> میں <code>@{bot}</code> + لفظ لکھیں، مثلاً <code>@{bot} laugh</code>\n2️⃣ بھیجنے کے لیے آواز پر ٹیپ کریں۔\n3️⃣ بوٹ آوازیں پہلے، انٹرنیٹ بعد میں۔ خالی = مقبول۔ <code>ins: laugh</code> = صرف انٹرنیٹ۔\n\n<b>احکامات</b>\n/add — آواز شامل کریں\n/internet — 🌍 internet تلاش کریں\n/mysounds — آپ کی آوازیں\n/popular — سب سے زیادہ استعمال شدہ\n/myid — میری ID\n/language — 🌐 زبان منتخب کریں\n/cancel — روکیں\n\n🌍 ہر آواز <b>عوامی</b> ہے۔ حذف اپ لوڈر یا ایڈمن کر سکتا ہے۔\n\nحد: وائس/آڈیو/ویڈیو، زیادہ سے زیادہ 20 MB، 60 سیکنڈ۔ ویڈیو آڈیو بنتی ہے۔",
     },
     "ti": {
         "welcome": "👋 ናብ <b>Voice Fun</b> እንቋዕ ብደሓን መጻእካ! 🔊🎉\nኣብ ነፍሲ ወከፍ ቻት ዝሰርሕ ቦርድ ድምጽኻ — ናይ ሚም ድምጽታት ድለ እሞ ኣብ ኩሉ ቦታ ስደድ።\n\n1️⃣ ኣብ ዝኾነ ቻት <code>@{bot} laugh</code> ጽሓፍ እሞ ድምጺ ጠውቕ።\n🌍 ድምጽታት ኢንተርነት እውን ብባዕሎም ይመጹ።\n➕ ድምጽኻ፣ ኦድዮ ወይ ቪድዮ ወስኽ (ቪድዮ ብባዕሉ ናብ ኦድዮ ይቕየር)።\n🌍 ኩሎም ድምጽታት ንህዝቢ ክፉታት እዮም — ነፍሲ ወከፍ ሰብ ነፍሲ ወከፍ ድምጺ ክጥቀም ይኽእል።\n\n👇 ኣብ ታሕቲ ዘለዉ ቁልፍታት: ➕ ድምጺ ወስኽ · 🎧 ድምጽታተይ · 🔥 ፍሉጣት · 🌍 ድምጽታት ኢንተርነት · ❓ ሓገዝ · 🌐 ቋንቋ",
@@ -782,11 +791,11 @@ TEXT.update({
         "banned": "🚫 ካብዚ ቦት ተኸልኪልካ ኣለኻ።",
         "not_admin": "⛔ Admin ጥራይ።\nID Telegramኻ <code>{uid}</code> እዩ።\n/myid ስደድ። ዋናኡ እዚ ID ኣብ ADMIN_IDS ኣእትዩ እንደገና ክሰድድ ኣለዎ።",
         "myid": "🆔 ID Telegramኻ: <code>{uid}</code>\nስም ተጠቃሚ: {username}\nAdmin: {admin}",
-        "internet_help": "🌍 <b>ካብ ኢንተርነት ድምጽታት ድለ</b>\n\nኣብ <b>ዝኾነ ቻት</b> ጽሓፍ:\n<code>@{bot} ins: laugh</code>\nድሕሪኡ ንምስዳድ ድምጺ ጠውቕ።\n\n• ብዘይ መእተዊ = መጀመርታ ድምጽታት ቦት፣ ድሕሪኡ ኢንተርነት: <code>@{bot} laugh</code>\n• <code>ins:</code> = ኢንተርነት ጥራይ (myinstants.com)\n• <code>web:</code> እውን ይሰርሕ: <code>@{bot} web: bruh</code>\n\nኣብዚ እውን <code>/internet bruh</code> ክትሰድድ ትኽእል።\n\nድምጽታት ኢንተርነት ካብ myinstants.com ይመጹ — ኣብዚ ቦት ኣይዕቀቡን።",
+        "internet_help": "🌍 <b>ካብ ኢንተርነት ድምጽታት ድለ</b>\n\nኣብ <b>ዝኾነ ቻት</b> ጽሓፍ:\n<code>@{bot} ins: laugh</code>\nድሕሪኡ ንምስዳድ ድምጺ ጠውቕ።\n\n• ብዘይ መእተዊ = መጀመርታ ድምጽታት ቦት፣ ድሕሪኡ ኢንተርነት: <code>@{bot} laugh</code>\n• <code>ins:</code> = ኢንተርነት ጥራይ (internet)\n• <code>web:</code> እውን ይሰርሕ: <code>@{bot} web: bruh</code>\n\nኣብዚ እውን <code>/internet bruh</code> ክትሰድድ ትኽእል።\n\nድምጽታት ኢንተርነት ካብ internet ይመጹ — ኣብዚ ቦት ኣይዕቀቡን።",
         "internet_none": "🌍 ን <b>{query}</b> ድምጺ ኢንተርነት ኣይተረኽበን። ካልእ ቃል ፈትን።",
         "internet_failed": "🌍 ምድላይ ኢንተርነት ሕጂ ኣይሰርሐን። ድሕሪ ሓደ ደቒቕ እንደገና ፈትን።",
         "internet_hint_title": "🌍 ድሕሪ ins: ቃል ጽሓፍ",
-        "internet_hint": "ኣብነት: @{bot} ins: laugh — myinstants.com ይደሊ",
+        "internet_hint": "ኣብነት: @{bot} ins: laugh — internet ይደሊ",
         "internet_no_title": "🌍 ድምጺ ኢንተርነት የለን",
         "internet_no_desc": "ካልእ ቃል ፈትን",
         "internet_fail_title": "🌍 ምድላይ ኢንተርነት ኣይሰርሐን",
@@ -794,7 +803,7 @@ TEXT.update({
         "inline_hint_title": "🔍 ንምድላይ ቃል ጽሓፍ",
         "inline_hint_desc": "ኣብነት: @{bot} laugh — ቦት + ኢንተርነት",
         "admin_help": "\n\n👑 <b>Admin</b>\n/admin — ዳሽቦርድ (Stats, Users, Sounds, Top, Recent, Broadcast, Ban/Unban)\n/stats — ስታቲስቲክስ\n/broadcast &lt;ጽሑፍ&gt; — ንኹሎም ስደድ\n/ban &lt;user_id&gt; — ክልክል\n/unban &lt;user_id&gt; — ክልከላ ኣልዕል\n/userinfo &lt;user_id&gt; — ዝርዝር\n/allsounds — ዝርዝር፣ ዝኾነ ኣጥፍእ",
-        "help": "❓ <b>ከመይ ትጥቀም</b>\n\n1️⃣ ኣብ <b>ዝኾነ ቻት</b> <code>@{bot}</code> + ቃል ጽሓፍ፣ ንኣብነት <code>@{bot} laugh</code>\n2️⃣ ንምስዳድ ድምጺ ጠውቕ።\n3️⃣ ድምጽታት ቦት መጀመርታ፣ ኢንተርነት ድሕሪኡ። ባዶ = ፍሉጣት። <code>ins: laugh</code> = ኢንተርነት ጥራይ።\n\n<b>ትእዛዛት</b>\n/add — ድምጺ ወስኽ\n/internet — 🌍 myinstants.com ድለ\n/mysounds — ድምጽታትካ\n/popular — ዝበዝሐ ዝጥቀም\n/myid — IDይ\n/language — 🌐 ቋንቋ ምረጽ\n/cancel — ኣቁም\n\n🌍 ነፍሲ ወከፍ ድምጺ <b>ንህዝቢ ክፉት</b> እዩ። ምድምሳስ ዝኸኣል ዝሰደደ ወይ Admin ጥራይ።\n\nደረት: ድምጺ/ኦድዮ/ቪድዮ፣ ዝለዓለ 20 MB፣ 60 ሰከንድ። ቪድዮ ኦድዮ ይኸውን።",
+        "help": "❓ <b>ከመይ ትጥቀም</b>\n\n1️⃣ ኣብ <b>ዝኾነ ቻት</b> <code>@{bot}</code> + ቃል ጽሓፍ፣ ንኣብነት <code>@{bot} laugh</code>\n2️⃣ ንምስዳድ ድምጺ ጠውቕ።\n3️⃣ ድምጽታት ቦት መጀመርታ፣ ኢንተርነት ድሕሪኡ። ባዶ = ፍሉጣት። <code>ins: laugh</code> = ኢንተርነት ጥራይ።\n\n<b>ትእዛዛት</b>\n/add — ድምጺ ወስኽ\n/internet — 🌍 internet ድለ\n/mysounds — ድምጽታትካ\n/popular — ዝበዝሐ ዝጥቀም\n/myid — IDይ\n/language — 🌐 ቋንቋ ምረጽ\n/cancel — ኣቁም\n\n🌍 ነፍሲ ወከፍ ድምጺ <b>ንህዝቢ ክፉት</b> እዩ። ምድምሳስ ዝኸኣል ዝሰደደ ወይ Admin ጥራይ።\n\nደረት: ድምጺ/ኦድዮ/ቪድዮ፣ ዝለዓለ 20 MB፣ 60 ሰከንድ። ቪድዮ ኦድዮ ይኸውን።",
     },
     "so": {
         "welcome": "👋 Ku soo dhawoow <b>Voice Fun</b>! 🔊🎉\nSawirka codkaaga chat kasta — raadi codad meme oo qosol leh oo meel walba u dir.\n\n1️⃣ Chat kasta qor <code>@{bot} laugh</code> oo taabo cod.\n🌍 Codadka internet-kuna si toos ah ayay u yimaadaan.\n➕ Codkaaga, audio ama video ku dar (video-gu si toos ah audio ayuu noqdaa).\n🌍 Dhammaan codadku waa dadweyne — qof walba cod walba wuu isticmaali karaa.\n\n👇 Badhamada hoose: ➕ Cod ku dar · 🎧 Codadkayga · 🔥 Caanka ah · 🌍 Codadka internet-ka · ❓ Caawimo · 🌐 Luuqad",
@@ -824,11 +833,11 @@ TEXT.update({
         "banned": "🚫 Bot-kan waa lagaa mamnuucay.",
         "not_admin": "⛔ Admin oo keliya.\nID-gaaga Telegram waa <code>{uid}</code>.\nDir /myid. Milkiiluhu waa inuu ID-gan geliyaa ADMIN_IDS oo dib u deploy-gareeyaa.",
         "myid": "🆔 ID-gaaga Telegram: <code>{uid}</code>\nMagaca isticmaale: {username}\nAdmin: {admin}",
-        "internet_help": "🌍 <b>Internet-ka codad ka raadi</b>\n\n<b>Chat kasta</b> qor:\n<code>@{bot} ins: laugh</code>\nkadib taabo cod si aad u dirto.\n\n• Horgale la'aan = codadka bot-ka marka hore, kadib internet: <code>@{bot} laugh</code>\n• <code>ins:</code> = internet oo keliya (myinstants.com)\n• <code>web:</code> sidoo kale wuu shaqeeyaa: <code>@{bot} web: bruh</code>\n\nHalkan waxaad kaloo diri kartaa <code>/internet bruh</code>.\n\nCodadka internet-ku myinstants.com ayay ka yimaadaan — bot-kan laguma kaydiyo.",
+        "internet_help": "🌍 <b>Internet-ka codad ka raadi</b>\n\n<b>Chat kasta</b> qor:\n<code>@{bot} ins: laugh</code>\nkadib taabo cod si aad u dirto.\n\n• Horgale la'aan = codadka bot-ka marka hore, kadib internet: <code>@{bot} laugh</code>\n• <code>ins:</code> = internet oo keliya (internet)\n• <code>web:</code> sidoo kale wuu shaqeeyaa: <code>@{bot} web: bruh</code>\n\nHalkan waxaad kaloo diri kartaa <code>/internet bruh</code>.\n\nCodadka internet-ku internet ayay ka yimaadaan — bot-kan laguma kaydiyo.",
         "internet_none": "🌍 Cod internet ah oo <b>{query}</b> ah lama helin. Eray kale isku day.",
         "internet_failed": "🌍 Raadinta internet-ku hadda way fashilantay. Daqiiqad kadib isku day.",
         "internet_hint_title": "🌍 Eray qor ins: kadib",
-        "internet_hint": "Tusaale: @{bot} ins: laugh — myinstants.com raadiyaa",
+        "internet_hint": "Tusaale: @{bot} ins: laugh — internet raadiyaa",
         "internet_no_title": "🌍 Cod internet ah ma jiro",
         "internet_no_desc": "Eray kale isku day",
         "internet_fail_title": "🌍 Raadinta internet-ku way fashilantay",
@@ -836,7 +845,7 @@ TEXT.update({
         "inline_hint_title": "🔍 Eray qor si aad u raadiso",
         "inline_hint_desc": "Tusaale: @{bot} laugh — bot + internet",
         "admin_help": "\n\n👑 <b>Admin</b>\n/admin — dashboard (Stats, Users, Sounds, Top, Recent, Broadcast, Ban/Unban)\n/stats — tirakoob\n/broadcast &lt;qoraal&gt; — dhammaan u dir\n/ban &lt;user_id&gt; — mamnuuc\n/unban &lt;user_id&gt; — mamnuuca ka qaad\n/userinfo &lt;user_id&gt; — faahfaahin\n/allsounds — liiska, mid kasta tirtir",
-        "help": "❓ <b>Sida loo isticmaalo</b>\n\n1️⃣ <b>Chat kasta</b> qor <code>@{bot}</code> + eray, tusaale <code>@{bot} laugh</code>\n2️⃣ Taabo cod si aad u dirto.\n3️⃣ Codadka bot-ka marka hore, internet kadib. Madhan = caanka. <code>ins: laugh</code> = internet oo keliya.\n\n<b>Amarrada</b>\n/add — cod ku dar\n/internet — 🌍 myinstants.com raadi\n/mysounds — codadkaaga\n/popular — kuwa ugu isticmaal badan\n/myid — ID-gayga\n/language — 🌐 luuqad dooro\n/cancel — jooji\n\n🌍 Cod kasta waa <b>dadweyne</b>. Tirtiri karaa soo-geliyaha ama Admin oo keliya.\n\nXad: cod/audio/video, ugu badnaan 20 MB, 60 ilbiriqsi. Video audio ayuu noqdaa.",
+        "help": "❓ <b>Sida loo isticmaalo</b>\n\n1️⃣ <b>Chat kasta</b> qor <code>@{bot}</code> + eray, tusaale <code>@{bot} laugh</code>\n2️⃣ Taabo cod si aad u dirto.\n3️⃣ Codadka bot-ka marka hore, internet kadib. Madhan = caanka. <code>ins: laugh</code> = internet oo keliya.\n\n<b>Amarrada</b>\n/add — cod ku dar\n/internet — 🌍 internet raadi\n/mysounds — codadkaaga\n/popular — kuwa ugu isticmaal badan\n/myid — ID-gayga\n/language — 🌐 luuqad dooro\n/cancel — jooji\n\n🌍 Cod kasta waa <b>dadweyne</b>. Tirtiri karaa soo-geliyaha ama Admin oo keliya.\n\nXad: cod/audio/video, ugu badnaan 20 MB, 60 ilbiriqsi. Video audio ayuu noqdaa.",
     },
     "de": {
         "welcome": "👋 Willkommen bei <b>Voice Fun</b>! 🔊🎉\nDein Soundboard in jedem Chat — finde lustige Meme-Sounds und sende sie überallhin.\n\n1️⃣ Schreibe in jedem Chat <code>@{bot} laugh</code> und tippe auf einen Sound.\n🌍 Internet-Sounds erscheinen automatisch.\n➕ Füge deine Stimme, Audio oder Video hinzu (Video wird automatisch zu Audio).\n🌍 Alle Sounds sind öffentlich — jeder kann jeden Sound nutzen.\n\n👇 Buttons unten: ➕ Sound hinzufügen · 🎧 Meine Sounds · 🔥 Beliebt · 🌍 Internet-Sounds · ❓ Hilfe · 🌐 Sprache",
@@ -866,11 +875,11 @@ TEXT.update({
         "banned": "🚫 Du bist bei diesem Bot gesperrt.",
         "not_admin": "⛔ Nur Admin.\nDeine Telegram-ID ist <code>{uid}</code>.\nSende /myid. Der Besitzer muss diese ID in ADMIN_IDS eintragen und neu deployen.",
         "myid": "🆔 Deine Telegram-ID: <code>{uid}</code>\nBenutzername: {username}\nAdmin: {admin}",
-        "internet_help": "🌍 <b>Sounds aus dem Internet suchen</b>\n\nIn <b>jedem Chat</b> schreibe:\n<code>@{bot} ins: laugh</code>\ndann tippe einen Sound zum Senden.\n\n• Ohne Präfix = öffentliche Bot-Sounds zuerst, dann Internet: <code>@{bot} laugh</code>\n• <code>ins:</code> = nur Internet (myinstants.com)\n• <code>web:</code> geht auch: <code>@{bot} web: bruh</code>\n\nHier kannst du auch <code>/internet bruh</code> senden.\n\nInternet-Sounds kommen von myinstants.com — sie werden hier nicht gespeichert.",
+        "internet_help": "🌍 <b>Sounds aus dem Internet suchen</b>\n\nIn <b>jedem Chat</b> schreibe:\n<code>@{bot} ins: laugh</code>\ndann tippe einen Sound zum Senden.\n\n• Ohne Präfix = öffentliche Bot-Sounds zuerst, dann Internet: <code>@{bot} laugh</code>\n• <code>ins:</code> = nur Internet (internet)\n• <code>web:</code> geht auch: <code>@{bot} web: bruh</code>\n\nHier kannst du auch <code>/internet bruh</code> senden.\n\nInternet-Sounds kommen von internet — sie werden hier nicht gespeichert.",
         "internet_none": "🌍 Keine Internet-Sounds für <b>{query}</b>. Versuche ein anderes Wort.",
         "internet_failed": "🌍 Internet-Suche ist gerade fehlgeschlagen. Versuche es in einer Minute.",
         "internet_hint_title": "🌍 Schreibe ein Wort nach ins:",
-        "internet_hint": "Beispiel: @{bot} ins: laugh — sucht myinstants.com",
+        "internet_hint": "Beispiel: @{bot} ins: laugh — sucht internet",
         "internet_no_title": "🌍 Keine Internet-Sounds",
         "internet_no_desc": "Versuche ein anderes Wort",
         "internet_fail_title": "🌍 Internet-Suche fehlgeschlagen",
@@ -878,7 +887,7 @@ TEXT.update({
         "inline_hint_title": "🔍 Schreibe ein Wort zum Suchen",
         "inline_hint_desc": "Beispiel: @{bot} laugh — Bot + Internet",
         "admin_help": "\n\n👑 <b>Admin</b>\n/admin — Dashboard (Stats, Users, Sounds, Top, Recent, Broadcast, Ban/Unban)\n/stats — Statistik\n/broadcast &lt;Text&gt; — an alle senden\n/ban &lt;user_id&gt; — sperren\n/unban &lt;user_id&gt; — entsperren\n/userinfo &lt;user_id&gt; — Details\n/allsounds — Liste, jeden löschen",
-        "help": "❓ <b>So geht's</b>\n\n1️⃣ In <b>jedem Chat</b> schreibe <code>@{bot}</code> + Wort, z. B. <code>@{bot} laugh</code>\n2️⃣ Tippe einen Sound zum Senden.\n3️⃣ Bot-Sounds zuerst, Internet danach. Leer = beliebt. <code>ins: laugh</code> = nur Internet.\n\n<b>Befehle</b>\n/add — Sound hinzufügen\n/internet — 🌍 myinstants.com suchen\n/mysounds — deine Sounds\n/popular — meistgenutzt\n/myid — meine ID\n/language — 🌐 Sprache wählen\n/cancel — stoppen\n\n🌍 Jeder Sound ist <b>öffentlich</b>. Löschen kann nur der Uploader oder Admin.\n\nLimits: Sprache/Audio/Video, max. 20 MB, 60 Sekunden. Video wird Audio.",
+        "help": "❓ <b>So geht's</b>\n\n1️⃣ In <b>jedem Chat</b> schreibe <code>@{bot}</code> + Wort, z. B. <code>@{bot} laugh</code>\n2️⃣ Tippe einen Sound zum Senden.\n3️⃣ Bot-Sounds zuerst, Internet danach. Leer = beliebt. <code>ins: laugh</code> = nur Internet.\n\n<b>Befehle</b>\n/add — Sound hinzufügen\n/internet — 🌍 internet suchen\n/mysounds — deine Sounds\n/popular — meistgenutzt\n/myid — meine ID\n/language — 🌐 Sprache wählen\n/cancel — stoppen\n\n🌍 Jeder Sound ist <b>öffentlich</b>. Löschen kann nur der Uploader oder Admin.\n\nLimits: Sprache/Audio/Video, max. 20 MB, 60 Sekunden. Video wird Audio.",
     },
     "tr": {
         "welcome": "👋 <b>Voice Fun</b>'a hoş geldin! 🔊🎉\nHer sohbette ses panon — komik meme sesleri bul ve her yere gönder.\n\n1️⃣ Herhangi bir sohbette <code>@{bot} laugh</code> yaz ve bir sese dokun.\n🌍 İnternet sesleri de otomatik gelir.\n➕ Sesini, ses dosyanı veya videonu ekle (video otomatik sese dönüşür).\n🌍 Tüm sesler herkese açık — herkes her sesi kullanabilir.\n\n👇 Aşağıdaki düğmeler: ➕ Ses ekle · 🎧 Seslerim · 🔥 Popüler · 🌍 İnternet sesleri · ❓ Yardım · 🌐 Dil",
@@ -908,11 +917,11 @@ TEXT.update({
         "banned": "🚫 Bu botta yasaklandın.",
         "not_admin": "⛔ Sadece Admin.\nTelegram ID'n <code>{uid}</code>.\n/myid gönder. Sahibi bu ID'yi ADMIN_IDS'e koyup yeniden deploy etmeli.",
         "myid": "🆔 Telegram ID'n: <code>{uid}</code>\nKullanıcı adı: {username}\nAdmin: {admin}",
-        "internet_help": "🌍 <b>İnternetten ses ara</b>\n\n<b>Her sohbette</b> yaz:\n<code>@{bot} ins: laugh</code>\nsonra göndermek için sese dokun.\n\n• Öneksiz = önce botun herkese açık sesleri, sonra internet: <code>@{bot} laugh</code>\n• <code>ins:</code> = sadece internet (myinstants.com)\n• <code>web:</code> de çalışır: <code>@{bot} web: bruh</code>\n\nBurada <code>/internet bruh</code> da gönderebilirsin.\n\nİnternet sesleri myinstants.com'dan gelir — bu botta kaydedilmez.",
+        "internet_help": "🌍 <b>İnternetten ses ara</b>\n\n<b>Her sohbette</b> yaz:\n<code>@{bot} ins: laugh</code>\nsonra göndermek için sese dokun.\n\n• Öneksiz = önce botun herkese açık sesleri, sonra internet: <code>@{bot} laugh</code>\n• <code>ins:</code> = sadece internet (internet)\n• <code>web:</code> de çalışır: <code>@{bot} web: bruh</code>\n\nBurada <code>/internet bruh</code> da gönderebilirsin.\n\nİnternet sesleri internet'dan gelir — bu botta kaydedilmez.",
         "internet_none": "🌍 <b>{query}</b> için internet sesi bulunamadı. Başka kelime dene.",
         "internet_failed": "🌍 İnternet araması şimdi başarısız oldu. Bir dakika sonra dene.",
         "internet_hint_title": "🌍 ins: sonrasına kelime yaz",
-        "internet_hint": "Örnek: @{bot} ins: laugh — myinstants.com arar",
+        "internet_hint": "Örnek: @{bot} ins: laugh — internet arar",
         "internet_no_title": "🌍 İnternet sesi yok",
         "internet_no_desc": "Başka kelime dene",
         "internet_fail_title": "🌍 İnternet araması başarısız",
@@ -920,7 +929,7 @@ TEXT.update({
         "inline_hint_title": "🔍 Aramak için kelime yaz",
         "inline_hint_desc": "Örnek: @{bot} laugh — bot + internet",
         "admin_help": "\n\n👑 <b>Admin</b>\n/admin — panel (Stats, Users, Sounds, Top, Recent, Broadcast, Ban/Unban)\n/stats — istatistik\n/broadcast &lt;metin&gt; — herkese gönder\n/ban &lt;user_id&gt; — yasakla\n/unban &lt;user_id&gt; — yasağı kaldır\n/userinfo &lt;user_id&gt; — detaylar\n/allsounds — liste, herhangi birini sil",
-        "help": "❓ <b>Nasıl kullanılır</b>\n\n1️⃣ <b>Her sohbette</b> <code>@{bot}</code> + kelime yaz, örn. <code>@{bot} laugh</code>\n2️⃣ Göndermek için sese dokun.\n3️⃣ Bot sesleri önce, internet sonra. Boş = popüler. <code>ins: laugh</code> = sadece internet.\n\n<b>Komutlar</b>\n/add — ses ekle\n/internet — 🌍 myinstants.com ara\n/mysounds — seslerin\n/popular — en çok kullanılanlar\n/myid — ID'm\n/language — 🌐 dil seç\n/cancel — durdur\n\n🌍 Her ses <b>herkese açık</b>. Silebilen yükleyen veya Admin.\n\nSınır: ses/audio/video, en fazla 20 MB, 60 saniye. Video audio olur.",
+        "help": "❓ <b>Nasıl kullanılır</b>\n\n1️⃣ <b>Her sohbette</b> <code>@{bot}</code> + kelime yaz, örn. <code>@{bot} laugh</code>\n2️⃣ Göndermek için sese dokun.\n3️⃣ Bot sesleri önce, internet sonra. Boş = popüler. <code>ins: laugh</code> = sadece internet.\n\n<b>Komutlar</b>\n/add — ses ekle\n/internet — 🌍 internet ara\n/mysounds — seslerin\n/popular — en çok kullanılanlar\n/myid — ID'm\n/language — 🌐 dil seç\n/cancel — durdur\n\n🌍 Her ses <b>herkese açık</b>. Silebilen yükleyen veya Admin.\n\nSınır: ses/audio/video, en fazla 20 MB, 60 saniye. Video audio olur.",
     },
     "sw": {
         "welcome": "👋 Karibu <b>Voice Fun</b>! 🔊🎉\nBodi yako ya sauti katika kila gumzo — tafuta sauti za meme za kuchekesha na uzitume popote.\n\n1️⃣ Katika gumzo lolote andika <code>@{bot} laugh</code> kisha gusa sauti.\n🌍 Sauti za interneti pia huja zenyewe.\n➕ Ongeza sauti yako, audio au video (video hubadilika kuwa audio yenyewe).\n🌍 Sauti zote ni za umma — kila mtu anaweza kutumia kila sauti.\n\n👇 Vitufe hapa chini: ➕ Ongeza sauti · 🎧 Sauti zangu · 🔥 Maarufu · 🌍 Sauti za interneti · ❓ Msaada · 🌐 Lugha",
@@ -950,11 +959,11 @@ TEXT.update({
         "banned": "🚫 Umepigwa marufuku katika boti hii.",
         "not_admin": "⛔ Admin pekee.\nID yako ya Telegram ni <code>{uid}</code>.\nTuma /myid. Mmiliki lazima aweke ID hii katika ADMIN_IDS na a-deploy tena.",
         "myid": "🆔 ID yako ya Telegram: <code>{uid}</code>\nJina la mtumiaji: {username}\nAdmin: {admin}",
-        "internet_help": "🌍 <b>Tafuta sauti kutoka internetini</b>\n\nKatika <b>gumzo lolote</b> andika:\n<code>@{bot} ins: laugh</code>\nkisha gusa sauti kuituma.\n\n• Bila kiambishi = sauti za umma za boti kwanza, kisha interneti: <code>@{bot} laugh</code>\n• <code>ins:</code> = interneti pekee (myinstants.com)\n• <code>web:</code> pia inafanya kazi: <code>@{bot} web: bruh</code>\n\nHapa pia unaweza kutuma <code>/internet bruh</code>.\n\nSauti za interneti hutoka myinstants.com — hazihifadhiwi katika boti hii.",
+        "internet_help": "🌍 <b>Tafuta sauti kutoka internetini</b>\n\nKatika <b>gumzo lolote</b> andika:\n<code>@{bot} ins: laugh</code>\nkisha gusa sauti kuituma.\n\n• Bila kiambishi = sauti za umma za boti kwanza, kisha interneti: <code>@{bot} laugh</code>\n• <code>ins:</code> = interneti pekee (internet)\n• <code>web:</code> pia inafanya kazi: <code>@{bot} web: bruh</code>\n\nHapa pia unaweza kutuma <code>/internet bruh</code>.\n\nSauti za interneti hutoka internet — hazihifadhiwi katika boti hii.",
         "internet_none": "🌍 Hakuna sauti za interneti za <b>{query}</b>. Jaribu neno lingine.",
         "internet_failed": "🌍 Utafutaji wa interneti umeshindwa sasa. Jaribu baada ya dakika moja.",
         "internet_hint_title": "🌍 Andika neno baada ya ins:",
-        "internet_hint": "Mfano: @{bot} ins: laugh — hutafuta myinstants.com",
+        "internet_hint": "Mfano: @{bot} ins: laugh — hutafuta internet",
         "internet_no_title": "🌍 Hakuna sauti za interneti",
         "internet_no_desc": "Jaribu neno lingine",
         "internet_fail_title": "🌍 Utafutaji wa interneti umeshindwa",
@@ -962,7 +971,7 @@ TEXT.update({
         "inline_hint_title": "🔍 Andika neno kutafuta",
         "inline_hint_desc": "Mfano: @{bot} laugh — boti + interneti",
         "admin_help": "\n\n👑 <b>Admin</b>\n/admin — dashibodi (Stats, Users, Sounds, Top, Recent, Broadcast, Ban/Unban)\n/stats — takwimu\n/broadcast &lt;maandishi&gt; — tuma kwa wote\n/ban &lt;user_id&gt; — piga marufuku\n/unban &lt;user_id&gt; — ondoa marufuku\n/userinfo &lt;user_id&gt; — maelezo\n/allsounds — orodha, futa yoyote",
-        "help": "❓ <b>Jinsi ya kutumia</b>\n\n1️⃣ Katika <b>gumzo lolote</b> andika <code>@{bot}</code> + neno, mfano <code>@{bot} laugh</code>\n2️⃣ Gusa sauti kuituma.\n3️⃣ Sauti za boti kwanza, interneti baadaye. Tupu = maarufu. <code>ins: laugh</code> = interneti pekee.\n\n<b>Amri</b>\n/add — ongeza sauti\n/internet — 🌍 tafuta myinstants.com\n/mysounds — sauti zako\n/popular — zinazotumika zaidi\n/myid — ID yangu\n/language — 🌐 chagua lugha\n/cancel — simamisha\n\n🌍 Kila sauti ni ya <b>umma</b>. Kufuta ni mpakiaji au Admin pekee.\n\nVikomo: sauti/audio/video, kiwango cha juu 20 MB, sekunde 60. Video huwa audio.",
+        "help": "❓ <b>Jinsi ya kutumia</b>\n\n1️⃣ Katika <b>gumzo lolote</b> andika <code>@{bot}</code> + neno, mfano <code>@{bot} laugh</code>\n2️⃣ Gusa sauti kuituma.\n3️⃣ Sauti za boti kwanza, interneti baadaye. Tupu = maarufu. <code>ins: laugh</code> = interneti pekee.\n\n<b>Amri</b>\n/add — ongeza sauti\n/internet — 🌍 tafuta internet\n/mysounds — sauti zako\n/popular — zinazotumika zaidi\n/myid — ID yangu\n/language — 🌐 chagua lugha\n/cancel — simamisha\n\n🌍 Kila sauti ni ya <b>umma</b>. Kufuta ni mpakiaji au Admin pekee.\n\nVikomo: sauti/audio/video, kiwango cha juu 20 MB, sekunde 60. Video huwa audio.",
     },
 })
 
@@ -2471,6 +2480,16 @@ def parse_internet_query(raw: str):
     return m.group(1).strip() if m else None
 
 
+def clean_internet_title(title: str) -> str:
+    """Strip source/domain text: 'Bruh (internet)' -> 'Bruh'."""
+    t = html.unescape(title or "").strip()
+    t = re.sub(r"\(\s*(?:www\.)?[\w-]+\.(?:com|net|org|io|co)\s*\)", "", t, flags=re.I)
+    t = re.sub(r"\b(?:www\.)?myinstants\.com\b", "", t, flags=re.I)
+    t = re.sub(r"\s*[-|]\s*$", "", t)
+    t = " ".join(t.split()).strip(" -|")
+    return (t or "Internet sound")[:64]
+
+
 def parse_myinstants_html(page: str, limit: int = INLINE_TOTAL_LIMIT):
     """Extract [{title, url}] from a myinstants search page, in page order."""
     # Result buttons: onclick="play('/media/sounds/bruh.mp3', ...)"
@@ -2499,7 +2518,7 @@ def parse_myinstants_html(page: str, limit: int = INLINE_TOTAL_LIMIT):
         if not title:  # derive from filename: vine-boom.mp3 -> Vine Boom
             stem = Path(parts.path).stem.replace("-", " ").replace("_", " ")
             title = stem.strip().title() or "Internet sound"
-        out.append({"title": title[:64], "url": url})
+        out.append({"title": clean_internet_title(title), "url": url})
         if len(out) >= limit:
             break
     return out
@@ -2536,6 +2555,65 @@ async def search_myinstants(query: str, limit: int = INLINE_TOTAL_LIMIT):
     return results[:limit]
 
 
+def _is_ethiopian_query(term: str) -> bool:
+    t = (term or "").lower()
+    return any(k in t for k in ETHIOPIAN_TERMS)
+
+
+def _is_meme_query(term: str) -> bool:
+    t = (term or "").strip().lower()
+    return t in MEME_TERMS or _is_ethiopian_query(t)
+
+
+async def search_curated_memes(limit: int = INLINE_TOTAL_LIMIT,
+                               ethiopian_only: bool = False):
+    """Ethiopian/Amharic viral memes first, then worldwide viral memes.
+    Each result tagged kind='ethiopian'|'world'. Failures skipped."""
+    shelves = [("ethiopian", ETHIOPIAN_MEME_QUERIES)]
+    if not ethiopian_only:
+        shelves.append(("world", WORLD_MEME_QUERIES))
+    out, seen = [], set()
+    for kind, queries in shelves:
+        batches = await asyncio.gather(
+            *(search_myinstants(q, limit=20) for q in queries),
+            return_exceptions=True)
+        # round-robin so one query does not fill the whole shelf
+        for i in range(20):
+            for batch in batches:
+                if isinstance(batch, Exception) or i >= len(batch):
+                    continue
+                r = batch[i]
+                if r["url"] in seen:
+                    continue
+                seen.add(r["url"])
+                out.append({**r, "title": clean_internet_title(r["title"]),
+                            "kind": kind})
+                if len(out) >= limit:
+                    return out
+    return out
+
+
+async def search_internet_smart(term: str, limit: int = INLINE_TOTAL_LIMIT):
+    """Meme/Ethiopian/Amharic terms -> curated shelves; else plain search.
+    Ethiopian results first, worldwide viral after."""
+    if _is_meme_query(term):
+        curated = await search_curated_memes(
+            limit=limit, ethiopian_only=False)
+        if _is_ethiopian_query(term):
+            try:
+                direct = await search_myinstants(term, limit=limit)
+            except Exception:
+                direct = []
+            seen = {r["url"] for r in direct}
+            merged = [{**r, "kind": "ethiopian",
+                       "title": clean_internet_title(r["title"])}
+                      for r in direct]
+            merged += [r for r in curated if r["url"] not in seen]
+            return merged[:limit]
+        return curated
+    return await search_myinstants(term, limit=limit)
+
+
 def _internet_article(rid: str, title: str, desc: str, text: str):
     return InlineQueryResultArticle(
         id=rid, title=title, description=desc,
@@ -2562,9 +2640,12 @@ def _local_inline_result(r):
 
 
 def _internet_inline_result(r, i: int):
+    title = clean_internet_title(r["title"])
+    ethiopian = r.get("kind") == "ethiopian"
     return InlineQueryResultAudio(
-        id=f"ins:{i}", audio_url=r["url"], title=r["title"],
-        caption=f"🌍 {r['title']} (myinstants.com)")
+        id=f"ins:{i}", audio_url=r["url"], title=title,
+        performer="🇪🇹 Ethiopian Meme" if ethiopian else "🌍 Viral Meme",
+        caption=f"{'🇪🇹' if ethiopian else '🔊'} {title}")
 
 
 async def _inline_internet(query: InlineQuery, term: str, lang: str):
@@ -2576,7 +2657,7 @@ async def _inline_internet(query: InlineQuery, term: str, lang: str):
             cache_time=5, is_personal=True)
         return
     try:
-        found = await search_myinstants(term)
+        found = await search_internet_smart(term)
     except Exception:
         log.exception("myinstants search failed for %r", term)
         await query.answer(
@@ -2617,7 +2698,7 @@ async def internet_cmd(message: Message, command: CommandObject = None):
             parse_mode="HTML")
         return
     try:
-        found = await search_myinstants(term, limit=5)
+        found = await search_internet_smart(term, limit=5)
     except Exception:
         log.exception("myinstants search failed for %r", term)
         await message.answer(t(lang, "internet_failed"), parse_mode="HTML")
@@ -2629,9 +2710,13 @@ async def internet_cmd(message: Message, command: CommandObject = None):
         return
     for r in found:  # Telegram fetches the MP3 URL; we host nothing
         try:
+            title = clean_internet_title(r["title"])
             await message.answer_audio(
-                r["url"], title=r["title"],
-                caption=f"🌍 {r['title']} (myinstants.com)")
+                r["url"], title=title,
+                performer=("🇪🇹 Ethiopian Meme"
+                           if r.get("kind") == "ethiopian"
+                           else "🌍 Viral Meme"),
+                caption=f"{'🇪🇹' if r.get('kind') == 'ethiopian' else '🔊'} {title}")
         except TelegramAPIError:
             log.exception("sending internet sound failed: %s", r["url"])
 
@@ -2663,13 +2748,29 @@ async def _inline_search(query: InlineQuery):
     button = InlineQueryResultsButton(text="➕ Add a sound",
                                       start_parameter="add")
     if not text:
-        # Empty search: popular local sounds + a hint (no internet call).
-        rows = search_sounds("", limit=INLINE_TOTAL_LIMIT - 1)
+        # Empty search: popular local sounds, then Ethiopian/Amharic
+        # viral memes, then worldwide viral memes.
+        rows = search_sounds("", limit=INLINE_TOTAL_LIMIT)
         results = [_local_inline_result(r) for r in rows]
-        hint = t(lang, "inline_hint_desc", bot=BOT_USERNAME)
-        results.append(_internet_article(
-            "hint", t(lang, "inline_hint_title"), hint, hint))
-        await query.answer(results[:INLINE_TOTAL_LIMIT], cache_time=0,
+        seen_titles = {_norm_title(r["title"]) for r in rows}
+        if len(results) < INLINE_TOTAL_LIMIT:
+            try:
+                memes = await search_curated_memes(limit=INLINE_TOTAL_LIMIT)
+            except Exception:
+                log.exception("curated meme search failed")
+                memes = []
+            for r in memes:
+                if len(results) >= INLINE_TOTAL_LIMIT:
+                    break
+                if _norm_title(r["title"]) in seen_titles:
+                    continue
+                seen_titles.add(_norm_title(r["title"]))
+                results.append(_internet_inline_result(r, len(results)))
+        if not results:
+            hint = t(lang, "inline_hint_desc", bot=BOT_USERNAME)
+            results.append(_internet_article(
+                "hint", t(lang, "inline_hint_title"), hint, hint))
+        await query.answer(results[:INLINE_TOTAL_LIMIT], cache_time=60,
                            is_personal=True, button=button)
         return
     # Plain search (what people actually type: "@Voice_Funbot laugh"):
@@ -2683,7 +2784,7 @@ async def _inline_search(query: InlineQuery):
     internet_failed = False
     if len(results) < INLINE_TOTAL_LIMIT:
         try:
-            found = await search_myinstants(text, limit=INLINE_TOTAL_LIMIT)
+            found = await search_internet_smart(text, limit=INLINE_TOTAL_LIMIT)
         except Exception:
             # Local results still show; failure only matters if we have
             # nothing at all to show.
