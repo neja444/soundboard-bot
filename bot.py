@@ -63,7 +63,7 @@ from aiogram.types import (
     InlineQueryResultCachedAudio,
     InlineQueryResultCachedVideo,
     InlineQueryResultArticle,
-    InlineQueryResultAudio,
+    InlineQueryResultVoice,
     InlineQueryResultCachedVoice,
     InputTextMessageContent,
     InlineQueryResultsButton,
@@ -1310,8 +1310,7 @@ async def convert_video_to_mp3(src: Path, dst: Path, title: str = "") -> bool:
         return False
     proc = await asyncio.create_subprocess_exec(
         ffmpeg, "-y", "-i", str(src), "-vn",
-        "-codec:a", "libmp3lame", "-q:a", "4",
-        "-metadata", f"title={title[:64]}", "-metadata", "artist=Voice Fun",
+        "-codec:a", "libmp3lame", "-q:a", "4", "-map_metadata", "-1",
         str(dst),
         stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE,
     )
@@ -1359,8 +1358,7 @@ async def save_media_sound(message: Message, title: str, tags: str,
                 await status.edit_text(t(lang, "too_big"))
                 return False
             sent = await message.answer_audio(
-                FSInputFile(dst, filename=safe_filename(title)),
-                title=title[:64], caption=f"🔊 {title}")
+                FSInputFile(dst, filename="sound.mp3"))
             file_id = sent.audio.file_id if sent.audio else None
             if not file_id:
                 await status.edit_text(t(lang, "convert_failed"))
@@ -1601,13 +1599,13 @@ async def add_media(message: Message, state: FSMContext):
 
 
 async def send_sound(message: Message, row) -> None:
-    caption = f"🔊 {row['title']}"
+    # Only the sound: no caption/title text on the sent message.
     if row["file_type"] == "voice":
-        await message.answer_voice(row["file_id"], caption=caption)
+        await message.answer_voice(row["file_id"])
     elif row["file_type"] == "audio":
-        await message.answer_audio(row["file_id"], caption=caption)
+        await message.answer_audio(row["file_id"])
     else:
-        await message.answer_video(row["file_id"], caption=caption)
+        await message.answer_video(row["file_id"])
 
 
 def my_sounds_page(owner_id: int, lang: str):
@@ -2629,23 +2627,20 @@ def _local_inline_result(r):
     rid = str(r["id"])  # result id = sound id, used to count uses
     if r["file_type"] == "voice":
         return InlineQueryResultCachedVoice(
-            id=rid, voice_file_id=r["file_id"], title=r["title"],
-            caption=f"🔊 {r['title']}")
+            id=rid, voice_file_id=r["file_id"], title=r["title"])
     if r["file_type"] == "audio":
         return InlineQueryResultCachedAudio(
-            id=rid, audio_file_id=r["file_id"], caption=f"🔊 {r['title']}")
+            id=rid, audio_file_id=r["file_id"])
     return InlineQueryResultCachedVideo(
-        id=rid, video_file_id=r["file_id"], title=r["title"],
-        caption=f"🔊 {r['title']}")
+        id=rid, video_file_id=r["file_id"], title=r["title"])
 
 
 def _internet_inline_result(r, i: int):
-    title = clean_internet_title(r["title"])
-    ethiopian = r.get("kind") == "ethiopian"
-    return InlineQueryResultAudio(
-        id=f"ins:{i}", audio_url=r["url"], title=title,
-        performer="🇪🇹 Ethiopian Meme" if ethiopian else "🌍 Viral Meme",
-        caption=f"{'🇪🇹' if ethiopian else '🔊'} {title}")
+    # Voice message like @comsobot: title shows only in the picking
+    # list; the sent voice carries no caption or other writing.
+    return InlineQueryResultVoice(
+        id=f"ins:{i}", voice_url=r["url"],
+        title=clean_internet_title(r["title"]))
 
 
 async def _inline_internet(query: InlineQuery, term: str, lang: str):
@@ -2710,15 +2705,12 @@ async def internet_cmd(message: Message, command: CommandObject = None):
         return
     for r in found:  # Telegram fetches the MP3 URL; we host nothing
         try:
-            title = clean_internet_title(r["title"])
-            await message.answer_audio(
-                r["url"], title=title,
-                performer=("🇪🇹 Ethiopian Meme"
-                           if r.get("kind") == "ethiopian"
-                           else "🌍 Viral Meme"),
-                caption=f"{'🇪🇹' if r.get('kind') == 'ethiopian' else '🔊'} {title}")
+            await message.answer_voice(r["url"])
         except TelegramAPIError:
-            log.exception("sending internet sound failed: %s", r["url"])
+            try:
+                await message.answer_audio(r["url"])
+            except TelegramAPIError:
+                log.exception("sending internet sound failed: %s", r["url"])
 
 
 # ---------------------------------------------------------------- inline mode

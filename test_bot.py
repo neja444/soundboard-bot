@@ -286,8 +286,9 @@ class PublicSoundsTests(unittest.TestCase):
                 sent["results"] = results
 
         asyncio.run(bot._inline_search(FakeInlineQuery()))
-        titles = [getattr(r, "caption", "") for r in sent["results"]]
-        self.assertTrue(any("public zebra giggle" in t for t in titles))
+        self.assertTrue(any(getattr(r, "audio_file_id", "") == "fidz"
+                            for r in sent["results"]))
+        self.assertTrue(all(not getattr(r, "caption", None) for r in sent["results"]))
 
     def test_popular_and_search_include_other_users(self):
         bot.add_sound(1001, "public yak sound", "yak", "fidy", "voice")
@@ -395,12 +396,12 @@ class InternetSearchTests(unittest.TestCase):
         asyncio.run(bot._inline_search(FakeInlineQuery()))
         return sent
 
-    def test_inline_ins_returns_audio_urls(self):
+    def test_inline_ins_returns_voice_urls(self):
         bot._fetch_myinstants_html = lambda q: SAMPLE_MYINSTANTS_HTML
         sent = self._inline("ins: bruh")
         self.assertEqual(len(sent["results"]), 2)
         first = sent["results"][0]
-        self.assertEqual(first.audio_url,
+        self.assertEqual(first.voice_url,
                          "https://www.myinstants.com/media/sounds/bruh.mp3")
         self.assertEqual(first.title, "Bruh Sound")
         # web: alias works too
@@ -429,8 +430,8 @@ class InternetSearchTests(unittest.TestCase):
             async def answer(self, text, **kw):
                 sent["text"] = text
                 sent["kb"] = kw.get("reply_markup")
-            async def answer_audio(self, url, **kw):
-                sent["audios"].append((url, kw.get("title")))
+            async def answer_voice(self, url, **kw):
+                sent["audios"].append((url, kw))
         asyncio.run(bot.internet_cmd(FakeMessage()))
         self.assertIn("ins:", sent["text"])
         self.assertNotIn("myinstants.com", sent["text"])
@@ -481,7 +482,7 @@ class PlainInlineSearchTests(unittest.TestCase):
         sent = self._inline("nomatchzzq")
         self.assertEqual(len(sent["results"]), 2)
         self.assertEqual(sent["results"][0].title, "Bruh Sound")
-        self.assertTrue(sent["results"][0].audio_url.endswith("/bruh.mp3"))
+        self.assertTrue(sent["results"][0].voice_url.endswith("/bruh.mp3"))
 
     def test_plain_local_first_then_internet_deduped(self):
         bot.add_sound(1001, "Bruh Sound", "plainmixzz", "fidpm", "audio")
@@ -489,11 +490,11 @@ class PlainInlineSearchTests(unittest.TestCase):
         sent = self._inline("plainmixzz")
         results = sent["results"]
         # local first, internet "Bruh Sound" duplicate skipped, Vine appended
-        self.assertIn("Bruh Sound", results[0].caption)
-        self.assertFalse(hasattr(results[0], "audio_url"))
+        self.assertFalse(getattr(results[0], "caption", None))
+        self.assertFalse(hasattr(results[0], "voice_url"))
         self.assertEqual(len(results), 2)
         self.assertEqual(results[1].title, "Vine & Boom")
-        self.assertTrue(results[1].audio_url.endswith("/vine-boom.mp3"))
+        self.assertTrue(results[1].voice_url.endswith("/vine-boom.mp3"))
         ids = [r.id for r in results]
         self.assertEqual(len(ids), len(set(ids)))
 
@@ -509,9 +510,9 @@ class PlainInlineSearchTests(unittest.TestCase):
         sent = self._inline("captestzz")
         results = sent["results"]
         self.assertEqual(len(results), 50)
-        self.assertTrue(all(not hasattr(r, "audio_url")
+        self.assertTrue(all(not hasattr(r, "voice_url")
                             for r in results[:40]))
-        self.assertTrue(all(hasattr(r, "audio_url") for r in results[40:]))
+        self.assertTrue(all(hasattr(r, "voice_url") for r in results[40:]))
         ids = [r.id for r in results]
         self.assertEqual(len(ids), len(set(ids)))
 
@@ -527,7 +528,7 @@ class PlainInlineSearchTests(unittest.TestCase):
         self.assertIn("amharic", calls)
         self.assertIn("vine boom", calls)
         self.assertLessEqual(len(results), 50)
-        self.assertTrue(any(hasattr(r, "audio_url") for r in results))
+        self.assertTrue(any(hasattr(r, "voice_url") for r in results))
         self.assertTrue(all("myinstants" not in (getattr(r, "caption", "")
                                                  or "")
                             for r in results))
@@ -540,7 +541,7 @@ class PlainInlineSearchTests(unittest.TestCase):
         bot._fetch_myinstants_html = boom
         sent = self._inline("offlinezz")
         self.assertEqual(len(sent["results"]), 1)
-        self.assertIn("offline local zz", sent["results"][0].caption)
+        self.assertFalse(getattr(sent["results"][0], "caption", None))
 
     def test_plain_nothing_anywhere_not_silent(self):
         bot._fetch_myinstants_html = lambda q: "<html>none</html>"
@@ -559,10 +560,10 @@ class PlainInlineSearchTests(unittest.TestCase):
         bot._fetch_myinstants_html = lambda q: SAMPLE_MYINSTANTS_HTML
         sent = self._inline("ins: insonlyzz")
         self.assertEqual(len(sent["results"]), 2)
-        self.assertTrue(all(hasattr(r, "audio_url")
+        self.assertTrue(all(hasattr(r, "voice_url")
                             for r in sent["results"]))
         sent = self._inline("web: insonlyzz")
-        self.assertTrue(all(hasattr(r, "audio_url")
+        self.assertTrue(all(hasattr(r, "voice_url")
                             for r in sent["results"]))
 
 
@@ -741,9 +742,10 @@ class MemeShelfTests(unittest.TestCase):
         r = bot._internet_inline_result(
             {"title": "Bruh (myinstants.com)",
              "url": "https://www.myinstants.com/media/sounds/bruh.mp3"}, 0)
-        self.assertNotIn("myinstants", r.caption)
+        self.assertFalse(getattr(r, "caption", None))
         self.assertNotIn("myinstants", r.title)
-        self.assertNotIn("myinstants", r.performer)
+        self.assertFalse(hasattr(r, "performer"))
+        self.assertTrue(r.voice_url.endswith("/bruh.mp3"))
 
     def test_meme_query_ethiopian_first_then_world(self):
         def fake(q):
