@@ -17,6 +17,14 @@ import bot  # noqa: E402
 
 bot.init_db()
 bot.BOT_ID = 9000490956
+# Voice conversion needs Telegram upload; stub it in tests: every sound
+# resolves to a cached voice file_id (production converts to OGG/Opus).
+async def _fake_local_voice(_bot, row):
+    return row["file_id"] if row["file_type"] == "voice" else f"voice:{row['id']}"
+async def _fake_internet_voice(_bot, r):
+    return "voice:" + r["url"].rsplit("/", 1)[-1]
+bot.ensure_local_voice = _fake_local_voice
+bot.ensure_internet_voice = _fake_internet_voice
 
 
 def msg(**kw):
@@ -95,7 +103,7 @@ class VideoConversionTests(unittest.TestCase):
             self.assertTrue(ok)
             self.assertGreater(dst.stat().st_size, 0)
 
-    def test_video_saved_as_audio_not_video(self):
+    def test_video_saved_as_voice_not_video(self):
         with tempfile.TemporaryDirectory() as td:
             sample = Path(td) / "in.mp4"
             self._sample_mp4(sample)
@@ -104,6 +112,13 @@ class VideoConversionTests(unittest.TestCase):
             class FakeBot:
                 async def download(self, file_id, destination):
                     shutil.copy(sample, destination)
+                async def send_voice(self, chat, file, **kw):
+                    uploaded["exists"] = Path(file.path).exists()
+                    uploaded["suffix"] = Path(file.path).suffix
+                    return SimpleNamespace(voice=media(file_id="voicefid"),
+                                           message_id=1)
+                async def delete_message(self, chat, mid):
+                    pass
 
             class FakeMessage:
                 from_user = SimpleNamespace(id=444)
@@ -114,22 +129,22 @@ class VideoConversionTests(unittest.TestCase):
                         edit_text=lambda t: asyncio.sleep(0),
                         delete=lambda: asyncio.sleep(0))
 
-                async def answer_audio(self, file, **kw):
+                async def answer_voice(self, file, **kw):
                     uploaded["path"] = file.path
                     uploaded["exists"] = Path(file.path).exists()
                     uploaded["suffix"] = Path(file.path).suffix
-                    return SimpleNamespace(audio=media(file_id="mp3fid"))
+                    return SimpleNamespace(voice=media(file_id="voicefid"))
 
             ok = asyncio.run(bot.save_media_sound(
                 FakeMessage(), "meme sound", "meme",
                 media(file_id="videofid"), "video"))
             self.assertTrue(ok)
             self.assertTrue(uploaded["exists"])
-            self.assertEqual(uploaded["suffix"], ".mp3")
+            self.assertEqual(uploaded["suffix"], ".ogg")
             rows = bot.search_sounds("meme sound")
             self.assertEqual(len(rows), 1)
-            self.assertEqual(rows[0]["file_type"], "audio")
-            self.assertEqual(rows[0]["file_id"], "mp3fid")
+            self.assertEqual(rows[0]["file_type"], "voice")
+            self.assertEqual(rows[0]["file_id"], "voicefid")
 
     def test_video_without_audio_track_not_saved(self):
         with tempfile.TemporaryDirectory() as td:
@@ -281,12 +296,13 @@ class PublicSoundsTests(unittest.TestCase):
             from_user = SimpleNamespace(id=2002, username="b",
                                         first_name="B", language_code="en")
             query = "zebra"
+            bot = object()
 
             async def answer(self, results, **kw):
                 sent["results"] = results
 
         asyncio.run(bot._inline_search(FakeInlineQuery()))
-        self.assertTrue(any(getattr(r, "audio_file_id", "") == "fidz"
+        self.assertTrue(any(getattr(r, "voice_file_id", "").startswith("voice:")
                             for r in sent["results"]))
         self.assertTrue(all(not getattr(r, "caption", None) for r in sent["results"]))
 
@@ -390,19 +406,21 @@ class InternetSearchTests(unittest.TestCase):
             from_user = SimpleNamespace(id=uid, username="b",
                                         first_name="B", language_code="en")
             query = query_text
+            bot = object()
             async def answer(self, results, **kw):
                 sent["results"] = results
                 sent["kw"] = kw
         asyncio.run(bot._inline_search(FakeInlineQuery()))
         return sent
 
-    def test_inline_ins_returns_voice_urls(self):
+    def test_inline_ins_returns_cached_voice(self):
         bot._fetch_myinstants_html = lambda q: SAMPLE_MYINSTANTS_HTML
         sent = self._inline("ins: bruh")
         self.assertEqual(len(sent["results"]), 2)
         first = sent["results"][0]
-        self.assertEqual(first.voice_url,
-                         "https://www.myinstants.com/media/sounds/bruh.mp3")
+        self.assertEqual(type(first).__name__,
+                         "InlineQueryResultCachedVoice")
+        self.assertEqual(first.voice_file_id, "voice:bruh.mp3")
         self.assertEqual(first.title, "Bruh Sound")
         # web: alias works too
         sent = self._inline("web: bruh")
@@ -425,6 +443,7 @@ class InternetSearchTests(unittest.TestCase):
         bot._fetch_myinstants_html = lambda q: SAMPLE_MYINSTANTS_HTML
         sent = {"audios": []}
         class FakeMessage:
+            bot = object()
             from_user = SimpleNamespace(id=2003, username="c",
                                         first_name="C", language_code="en")
             async def answer(self, text, **kw):
@@ -440,7 +459,7 @@ class InternetSearchTests(unittest.TestCase):
         cmd = SimpleNamespace(args="bruh")
         asyncio.run(bot.internet_cmd(FakeMessage(), cmd))
         self.assertEqual(len(sent["audios"]), 2)
-        self.assertTrue(sent["audios"][0][0].endswith("/bruh.mp3"))
+        self.assertEqual(sent["audios"][0][0], "voice:bruh.mp3")
 
     def test_help_text_en_am_mentions_internet(self):
         for lang in ("en", "am"):
@@ -470,6 +489,7 @@ class PlainInlineSearchTests(unittest.TestCase):
             from_user = SimpleNamespace(id=uid, username="b",
                                         first_name="B", language_code="en")
             query = query_text
+            bot = object()
             async def answer(self, results, **kw):
                 sent["results"] = results
                 sent["kw"] = kw
@@ -482,7 +502,7 @@ class PlainInlineSearchTests(unittest.TestCase):
         sent = self._inline("nomatchzzq")
         self.assertEqual(len(sent["results"]), 2)
         self.assertEqual(sent["results"][0].title, "Bruh Sound")
-        self.assertTrue(sent["results"][0].voice_url.endswith("/bruh.mp3"))
+        self.assertTrue(sent["results"][0].voice_file_id == "voice:bruh.mp3")
 
     def test_plain_local_first_then_internet_deduped(self):
         bot.add_sound(1001, "Bruh Sound", "plainmixzz", "fidpm", "audio")
@@ -491,10 +511,10 @@ class PlainInlineSearchTests(unittest.TestCase):
         results = sent["results"]
         # local first, internet "Bruh Sound" duplicate skipped, Vine appended
         self.assertFalse(getattr(results[0], "caption", None))
-        self.assertFalse(hasattr(results[0], "voice_url"))
+        self.assertTrue(results[0].voice_file_id.startswith("voice:"))
         self.assertEqual(len(results), 2)
         self.assertEqual(results[1].title, "Vine & Boom")
-        self.assertTrue(results[1].voice_url.endswith("/vine-boom.mp3"))
+        self.assertTrue(results[1].voice_file_id == "voice:vine-boom.mp3")
         ids = [r.id for r in results]
         self.assertEqual(len(ids), len(set(ids)))
 
@@ -510,9 +530,8 @@ class PlainInlineSearchTests(unittest.TestCase):
         sent = self._inline("captestzz")
         results = sent["results"]
         self.assertEqual(len(results), 50)
-        self.assertTrue(all(not hasattr(r, "voice_url")
-                            for r in results[:40]))
-        self.assertTrue(all(hasattr(r, "voice_url") for r in results[40:]))
+        self.assertTrue(all(r.voice_file_id.startswith("voice:")
+                            for r in results))
         ids = [r.id for r in results]
         self.assertEqual(len(ids), len(set(ids)))
 
@@ -528,7 +547,7 @@ class PlainInlineSearchTests(unittest.TestCase):
         self.assertIn("amharic", calls)
         self.assertIn("vine boom", calls)
         self.assertLessEqual(len(results), 50)
-        self.assertTrue(any(hasattr(r, "voice_url") for r in results))
+        self.assertTrue(any(r.voice_file_id.startswith("voice:") for r in results))
         self.assertTrue(all("myinstants" not in (getattr(r, "caption", "")
                                                  or "")
                             for r in results))
@@ -560,10 +579,10 @@ class PlainInlineSearchTests(unittest.TestCase):
         bot._fetch_myinstants_html = lambda q: SAMPLE_MYINSTANTS_HTML
         sent = self._inline("ins: insonlyzz")
         self.assertEqual(len(sent["results"]), 2)
-        self.assertTrue(all(hasattr(r, "voice_url")
+        self.assertTrue(all(r.voice_file_id.startswith("voice:")
                             for r in sent["results"]))
         sent = self._inline("web: insonlyzz")
-        self.assertTrue(all(hasattr(r, "voice_url")
+        self.assertTrue(all(r.voice_file_id.startswith("voice:")
                             for r in sent["results"]))
 
 
@@ -739,13 +758,23 @@ class MemeShelfTests(unittest.TestCase):
                          "Bruh")
 
     def test_internet_result_no_domain(self):
+        # Voice-only: CachedVoice, no caption/performer/audio title.
         r = bot._internet_inline_result(
             {"title": "Bruh (myinstants.com)",
-             "url": "https://www.myinstants.com/media/sounds/bruh.mp3"}, 0)
+             "url": "https://www.myinstants.com/media/sounds/bruh.mp3"},
+            0, "VOICE_FID")
+        self.assertEqual(type(r).__name__, "InlineQueryResultCachedVoice")
+        self.assertEqual(r.voice_file_id, "VOICE_FID")
         self.assertFalse(getattr(r, "caption", None))
         self.assertNotIn("myinstants", r.title)
         self.assertFalse(hasattr(r, "performer"))
-        self.assertTrue(r.voice_url.endswith("/bruh.mp3"))
+
+    def test_local_audio_result_is_voice_only(self):
+        r = bot._local_inline_result(
+            {"id": 7, "title": "Human Crowd", "file_type": "audio",
+             "file_id": "OLD_AUDIO"}, "NEW_VOICE")
+        self.assertEqual(type(r).__name__, "InlineQueryResultCachedVoice")
+        self.assertEqual(r.voice_file_id, "NEW_VOICE")
 
     def test_meme_query_ethiopian_first_then_world(self):
         def fake(q):

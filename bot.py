@@ -60,10 +60,7 @@ from aiogram.types import (
     InlineKeyboardButton,
     InlineKeyboardMarkup,
     InlineQuery,
-    InlineQueryResultCachedAudio,
-    InlineQueryResultCachedVideo,
     InlineQueryResultArticle,
-    InlineQueryResultVoice,
     InlineQueryResultCachedVoice,
     InputTextMessageContent,
     InlineQueryResultsButton,
@@ -1040,6 +1037,11 @@ def init_db() -> None:
             CREATE INDEX IF NOT EXISTS idx_sounds_title ON sounds(title);
             CREATE INDEX IF NOT EXISTS idx_sounds_owner ON sounds(owner_id);
             CREATE INDEX IF NOT EXISTS idx_sounds_uses ON sounds(uses DESC);
+            CREATE TABLE IF NOT EXISTS voice_cache(
+                source_key TEXT PRIMARY KEY,
+                voice_file_id TEXT NOT NULL,
+                created_at INTEGER NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS claimed_admins(
                 user_id INTEGER PRIMARY KEY,
                 claimed_at INTEGER NOT NULL
@@ -1327,56 +1329,125 @@ async def convert_video_to_mp3(src: Path, dst: Path, title: str = "") -> bool:
     return ok
 
 
+def storage_chat_id():
+    raw=(os.getenv("VOICE_STORAGE_CHAT_ID") or "").strip()
+    if raw.lstrip("-").isdigit(): return int(raw)
+    ids=[i for i in sorted(ADMIN_IDS) if i!=BOT_ID]
+    return ids[0] if ids else None
+
+async def convert_to_voice_ogg(src: Path, dst: Path) -> bool:
+    """Any audio/video -> OGG/Opus voice, ALL metadata stripped.
+    Voice messages show only waveform+duration: no title/performer."""
+    ffmpeg=shutil.which("ffmpeg")
+    if not ffmpeg: return False
+    proc=await asyncio.create_subprocess_exec(
+        ffmpeg,"-y","-i",str(src),"-vn","-codec:a","libopus","-b:a","48k",
+        "-ar","48000","-ac","1","-map_metadata","-1",str(dst),
+        stdout=asyncio.subprocess.DEVNULL,stderr=asyncio.subprocess.PIPE)
+    try: _o,err=await asyncio.wait_for(proc.communicate(),timeout=120)
+    except asyncio.TimeoutError:
+        proc.kill(); return False
+    ok=proc.returncode==0 and dst.exists() and dst.stat().st_size>0
+    if not ok: log.error("voice convert failed: %s",(err or b"")[-300:].decode("utf-8","replace"))
+    return ok
+
+async def _upload_voice(bot, ogg: Path):
+    """Upload ogg as voice to storage chat, delete msg, return file_id."""
+    chat=storage_chat_id()
+    if not chat: return None
+    sent=await bot.send_voice(chat,FSInputFile(ogg,filename="voice.ogg"),
+                              disable_notification=True)
+    fid=sent.voice.file_id if sent.voice else None
+    try: await bot.delete_message(chat,sent.message_id)
+    except Exception: pass
+    return fid
+
+_voice_locks={}
+async def ensure_voice_file_id(bot, source_key: str, fetcher):
+    """Cached voice file_id for source; fetcher(src_path) downloads source."""
+    with db() as c:
+        row=c.execute("SELECT voice_file_id FROM voice_cache WHERE source_key=?",(source_key,)).fetchone()
+    if row: return row["voice_file_id"]
+    lock=_voice_locks.setdefault(source_key,asyncio.Lock())
+    async with lock:
+        with db() as c:
+            row=c.execute("SELECT voice_file_id FROM voice_cache WHERE source_key=?",(source_key,)).fetchone()
+        if row: return row["voice_file_id"]
+        try:
+            with tempfile.TemporaryDirectory() as td:
+                src=Path(td)/"input"; dst=Path(td)/"voice.ogg"
+                await fetcher(src)
+                if not await convert_to_voice_ogg(src,dst): return None
+                fid=await _upload_voice(bot,dst)
+        except Exception:
+            log.exception("ensure voice failed %s",source_key[:80]); return None
+        if fid:
+            with db() as c:
+                c.execute("INSERT OR REPLACE INTO voice_cache VALUES(?,?,?)",(source_key,fid,int(time.time())))
+        return fid
+
+async def ensure_local_voice(bot,row):
+    if row["file_type"]=="voice": return row["file_id"]
+    async def fetch(src): await bot.download(row["file_id"],destination=src)
+    fid=await ensure_voice_file_id(bot,f"local:{row['id']}:{row['file_id']}",fetch)
+    if fid:
+        with db() as c:
+            c.execute("UPDATE sounds SET file_id=?,file_type='voice' WHERE id=?",(fid,row["id"]))
+    return fid
+
+def _fetch_url_bytes(url):
+    req=urllib.request.Request(url,headers={"User-Agent":MYINSTANTS_USER_AGENT})
+    with urllib.request.urlopen(req,timeout=15) as r: return r.read(20_000_000)
+
+async def ensure_internet_voice(bot,r):
+    async def fetch(src):
+        src.write_bytes(await asyncio.to_thread(_fetch_url_bytes,r["url"]))
+    return await ensure_voice_file_id(bot,f"url:{r['url']}",fetch)
+
+async def _resolve_voice_ids(coros, max_new=20):
+    """Run conversion coros concurrently (semaphore), None on failure."""
+    sem=asyncio.Semaphore(8)
+    async def run(c):
+        async with sem:
+            try: return await c
+            except Exception: return None
+    return await asyncio.gather(*(run(c) for c in coros))
+
+
 async def save_media_sound(message: Message, title: str, tags: str,
                            media, kind: str) -> bool:
-    """Save a sound; videos are converted to MP3 audio first (like @comsobot).
-
-    Returns True when saved. On conversion failure nothing is saved and the
-    user gets a clear error; the caller keeps the add-flow state for a retry.
-    """
+    """Save as VOICE only (waveform, no title/performer text ever).
+    Voice uploads stored as-is; audio/video/document converted to
+    OGG/Opus with metadata stripped, uploaded once for a voice file_id."""
     lang = get_lang(message.from_user.id)
-    if kind not in ("video", "audio_doc"):
-        add_sound(message.from_user.id, title, tags, media.file_id, kind)
+    if kind == "voice":
+        add_sound(message.from_user.id, title, tags, media.file_id, "voice")
         return True
-    # "audio_doc" = audio sent as a file/document: its file_id belongs to a
-    # document, and Telegram rejects it in cached-audio inline results
-    # (breaking the whole inline list). Convert/re-upload so the stored
-    # file_id is a real audio file_id, same as for videos.
     status = await message.answer(t(lang, "converting"))
     try:
         with tempfile.TemporaryDirectory() as td:
-            src = Path(td) / "input_video"
-            dst = Path(td) / "sound.mp3"
+            src = Path(td) / "input"; dst = Path(td) / "voice.ogg"
             await message.bot.download(media.file_id, destination=src)
-            if not await convert_video_to_mp3(src, dst, title):
-                await status.edit_text(t(lang, "convert_failed"))
-                return False
-            # Upload the MP3 once to obtain a Telegram file_id we can store
-            # and reuse inline forever.
+            if not await convert_to_voice_ogg(src, dst):
+                await status.edit_text(t(lang, "convert_failed")); return False
             duration = await probe_duration(dst)
             if duration is not None and duration > MAX_SECONDS + 2:
-                await status.edit_text(t(lang, "too_big"))
-                return False
-            sent = await message.answer_audio(
-                FSInputFile(dst, filename="sound.mp3"))
-            file_id = sent.audio.file_id if sent.audio else None
-            if not file_id:
-                await status.edit_text(t(lang, "convert_failed"))
-                return False
-            add_sound(message.from_user.id, title, tags, file_id, "audio")
-    except Exception:  # download/upload errors: clear message, save nothing
-        log.exception("video-to-audio conversion failed")
-        try:
-            await status.edit_text(t(lang, "convert_failed"))
-        except Exception:
-            pass
-        return False
-    try:
-        await status.delete()
+                await status.edit_text(t(lang, "too_big")); return False
+            fid = await _upload_voice(message.bot, dst)
+            if not fid:  # no storage chat: visible voice to uploader (no text)
+                sent = await message.answer_voice(FSInputFile(dst, filename="voice.ogg"))
+                fid = sent.voice.file_id if sent.voice else None
+            if not fid:
+                await status.edit_text(t(lang, "convert_failed")); return False
+            add_sound(message.from_user.id, title, tags, fid, "voice")
     except Exception:
-        pass
+        log.exception("voice conversion failed")
+        try: await status.edit_text(t(lang, "convert_failed"))
+        except Exception: pass
+        return False
+    try: await status.delete()
+    except Exception: pass
     return True
-
 
 async def finish_add(message: Message, state: FSMContext,
                      title: str, tags: str, media, kind: str) -> None:
@@ -1599,14 +1670,12 @@ async def add_media(message: Message, state: FSMContext):
 
 
 async def send_sound(message: Message, row) -> None:
-    # Only the sound: no caption/title text on the sent message.
-    if row["file_type"] == "voice":
-        await message.answer_voice(row["file_id"])
-    elif row["file_type"] == "audio":
-        await message.answer_audio(row["file_id"])
+    # Only the voice waveform: convert legacy audio/video rows first.
+    fid = await ensure_local_voice(message.bot, row)
+    if fid:
+        await message.answer_voice(fid)
     else:
-        await message.answer_video(row["file_id"])
-
+        log.error("send_sound: voice conversion failed id=%s", row["id"])
 
 def my_sounds_page(owner_id: int, lang: str):
     with db() as c:
@@ -2623,25 +2692,25 @@ def _norm_title(title: str) -> str:
     return re.sub(r"[^0-9a-z]+", " ", (title or "").lower()).strip()
 
 
-def _local_inline_result(r):
-    rid = str(r["id"])  # result id = sound id, used to count uses
-    if r["file_type"] == "voice":
-        return InlineQueryResultCachedVoice(
-            id=rid, voice_file_id=r["file_id"], title=r["title"])
-    if r["file_type"] == "audio":
-        return InlineQueryResultCachedAudio(
-            id=rid, audio_file_id=r["file_id"])
-    return InlineQueryResultCachedVideo(
-        id=rid, video_file_id=r["file_id"], title=r["title"])
+def _local_inline_result(r, voice_file_id):
+    # CachedVoice only: sent message is waveform, title only in picker.
+    return InlineQueryResultCachedVoice(
+        id=str(r["id"]), voice_file_id=voice_file_id, title=r["title"])
 
-
-def _internet_inline_result(r, i: int):
-    # Voice message like @comsobot: title shows only in the picking
-    # list; the sent voice carries no caption or other writing.
-    return InlineQueryResultVoice(
-        id=f"ins:{i}", voice_url=r["url"],
+def _internet_inline_result(r, i: int, voice_file_id):
+    return InlineQueryResultCachedVoice(
+        id=f"ins:{i}", voice_file_id=voice_file_id,
         title=clean_internet_title(r["title"]))
 
+async def _local_results(bot, rows):
+    fids = await _resolve_voice_ids([ensure_local_voice(bot, r) for r in rows])
+    return [_local_inline_result(r, f) for r, f in zip(rows, fids) if f]
+
+async def _internet_results(bot, found, start=0):
+    fids = await _resolve_voice_ids(
+        [ensure_internet_voice(bot, r) for r in found])
+    return [_internet_inline_result(r, start + i, f)
+            for i, (r, f) in enumerate(zip(found, fids)) if f]
 
 async def _inline_internet(query: InlineQuery, term: str, lang: str):
     if not term:
@@ -2669,10 +2738,9 @@ async def _inline_internet(query: InlineQuery, term: str, lang: str):
                                  query=html.escape(term)))],
             cache_time=30, is_personal=True)
         return
-    results = [_internet_inline_result(r, i)
-               for i, r in enumerate(found[:INLINE_TOTAL_LIMIT])]
+    results = await _internet_results(query.bot, found[:INLINE_TOTAL_LIMIT])
     await query.answer(
-        results, cache_time=300, is_personal=False,
+        results, cache_time=0, is_personal=True,
         button=InlineQueryResultsButton(text="➕ Add a sound",
                                         start_parameter="add"))
 
@@ -2703,14 +2771,11 @@ async def internet_cmd(message: Message, command: CommandObject = None):
             t(lang, "internet_none", query=html.escape(term)),
             parse_mode="HTML")
         return
-    for r in found:  # Telegram fetches the MP3 URL; we host nothing
-        try:
-            await message.answer_voice(r["url"])
-        except TelegramAPIError:
-            try:
-                await message.answer_audio(r["url"])
-            except TelegramAPIError:
-                log.exception("sending internet sound failed: %s", r["url"])
+    for r in found:  # voice waveform only, never audio title/performer
+        fid = await ensure_internet_voice(message.bot, r)
+        if fid:
+            try: await message.answer_voice(fid)
+            except TelegramAPIError: log.exception("voice send failed")
 
 
 # ---------------------------------------------------------------- inline mode
@@ -2743,7 +2808,7 @@ async def _inline_search(query: InlineQuery):
         # Empty search: popular local sounds, then Ethiopian/Amharic
         # viral memes, then worldwide viral memes.
         rows = search_sounds("", limit=INLINE_TOTAL_LIMIT)
-        results = [_local_inline_result(r) for r in rows]
+        results = await _local_results(query.bot, rows)
         seen_titles = {_norm_title(r["title"]) for r in rows}
         if len(results) < INLINE_TOTAL_LIMIT:
             try:
@@ -2751,18 +2816,16 @@ async def _inline_search(query: InlineQuery):
             except Exception:
                 log.exception("curated meme search failed")
                 memes = []
-            for r in memes:
-                if len(results) >= INLINE_TOTAL_LIMIT:
-                    break
-                if _norm_title(r["title"]) in seen_titles:
-                    continue
-                seen_titles.add(_norm_title(r["title"]))
-                results.append(_internet_inline_result(r, len(results)))
+            memes = [m for m in memes
+                     if _norm_title(m["title"]) not in seen_titles]
+            results += await _internet_results(
+                query.bot, memes[:INLINE_TOTAL_LIMIT - len(results)],
+                start=len(results))
         if not results:
             hint = t(lang, "inline_hint_desc", bot=BOT_USERNAME)
             results.append(_internet_article(
                 "hint", t(lang, "inline_hint_title"), hint, hint))
-        await query.answer(results[:INLINE_TOTAL_LIMIT], cache_time=60,
+        await query.answer(results[:INLINE_TOTAL_LIMIT], cache_time=0,
                            is_personal=True, button=button)
         return
     # Plain search (what people actually type: "@Voice_Funbot laugh"):
@@ -2770,7 +2833,7 @@ async def _inline_search(query: InlineQuery):
     # word appended — so it never looks empty just because nobody has
     # uploaded that sound yet. Deduped by title/URL, capped at 50 total.
     rows = search_sounds(text, limit=INLINE_TOTAL_LIMIT)
-    results = [_local_inline_result(r) for r in rows]
+    results = await _local_results(query.bot, rows)
     seen_titles = {_norm_title(r["title"]) for r in rows}
     found = []
     internet_failed = False
@@ -2782,17 +2845,17 @@ async def _inline_search(query: InlineQuery):
             # nothing at all to show.
             log.exception("myinstants search failed for %r", text)
             internet_failed = True
-    seen_urls = set()
+    seen_urls, picked = set(), []
     for r in found:
-        if len(results) >= INLINE_TOTAL_LIMIT:
+        if len(results) + len(picked) >= INLINE_TOTAL_LIMIT:
             break
         key = _norm_title(r["title"])
         if r["url"] in seen_urls or (key and key in seen_titles):
             continue
         seen_urls.add(r["url"])
-        if key:
-            seen_titles.add(key)
-        results.append(_internet_inline_result(r, len(results)))
+        if key: seen_titles.add(key)
+        picked.append(r)
+    results += await _internet_results(query.bot, picked, start=len(results))
     if not results:  # nothing local, nothing internet: never silence
         if internet_failed:
             results = [_internet_article(
@@ -2835,6 +2898,20 @@ async def on_error(event: ErrorEvent) -> bool:
     except Exception:
         pass
     return True
+
+
+async def warm_voice_cache(bot):
+    """Background: convert legacy local audio/video + meme shelf to
+    cached voice so inline answers are instant and text-free."""
+    try:
+        with db() as c:
+            rows = c.execute("SELECT * FROM sounds WHERE file_type<>'voice'").fetchall()
+        await _resolve_voice_ids([ensure_local_voice(bot, r) for r in rows])
+        memes = await search_curated_memes(limit=INLINE_TOTAL_LIMIT)
+        await _resolve_voice_ids([ensure_internet_voice(bot, r) for r in memes])
+        log.info("voice cache warm: %d local converted", len(rows))
+    except Exception:
+        log.exception("warm_voice_cache failed")
 
 
 # ---------------------------------------------------------------- main
@@ -2893,6 +2970,7 @@ async def main() -> None:
     # copy (old deployment/local run) causes TelegramConflictError and
     # replies become random/missing.
     await bot.delete_webhook(drop_pending_updates=False)
+    asyncio.create_task(warm_voice_cache(bot))
     await dp.start_polling(bot)
 
 
