@@ -10,9 +10,12 @@ Features
   inline search always sends audio/voice, never the original video.
 - SQLite storage of Telegram file_id (no media files stored on disk).
 - My sounds, delete, popular sounds, help.
-- Internet search like @comsobot: inline `ins: <word>` (alias `web:`)
-  searches myinstants.com public sounds and sends the MP3 by URL
-  (nothing downloaded/hosted here). /internet explains it.
+- Internet search like @comsobot: plain inline `<word>` shows this bot's
+  public sounds first, then appends myinstants.com results for the same
+  word (deduped, max 50 total), so a search never comes back empty just
+  because nobody uploaded that sound yet. `ins: <word>` (alias `web:`)
+  is internet-only. MP3s are sent by URL (nothing downloaded/hosted
+  here). /internet explains it.
 - Admin dashboard (/admin): inline-button panel — Stats, Users, Sounds, Top,
   Recent, Broadcast (button flow with confirm), Ban/Unban, Refresh, Back,
   with paginated user/sound lists. The old admin commands still work too.
@@ -127,6 +130,7 @@ DB_PATH = resolve_db_path()
 MAX_BYTES = 19_500_000
 MAX_SECONDS = 60                  # 60 seconds
 INLINE_LIMIT = 30
+INLINE_TOTAL_LIMIT = 50  # Telegram inline hard cap; local + internet combined
 # Internet search (myinstants.com, like @comsobot's `ins:` prefix).
 # Public search page, no login: /en/search/?name=<query>; sounds are
 # direct MP3s under /media/sounds/. We only pass the URL to Telegram
@@ -145,7 +149,7 @@ log = logging.getLogger("soundboard")
 # ---------------------------------------------------------------- i18n
 TEXT = {
     "en": {
-        "welcome": "🔊 <b>Soundboard Bot</b>\n\nUse me in any chat: type <code>@{bot} laugh</code> and tap a sound.\n\n🌍 <b>All sounds are public</b> — everyone can find and send every sound.\n🌍 Internet: <code>@{bot} ins: laugh</code> searches myinstants.com.\n➕ Add your own sound, then send it everywhere!",
+        "welcome": "🔊 <b>Soundboard Bot</b>\n\nUse me in any chat: type <code>@{bot} laugh</code> and tap a sound.\n\n🌍 <b>All sounds are public</b> — everyone can find and send every sound.\n🌍 Internet sounds are included too — <code>@{bot} laugh</code> shows bot sounds + internet sounds. <code>ins: laugh</code> = internet only.\n➕ Add your own sound, then send it everywhere!",
         "add": "➕ Add sound", "mine": "🎧 My sounds", "popular": "🔥 Popular",
         "help_btn": "❓ Help", "lang_btn": "🌐 አማርኛ", "admin_btn": "🛠 Admin",
         "internet_btn": "🌍 Internet sounds",
@@ -175,9 +179,9 @@ TEXT = {
             "🌍 <b>Search sounds from the internet</b>\n\n"
             "In <b>any chat</b> type:\n<code>@{bot} ins: laugh</code>\n"
             "then tap a sound to send it.\n\n"
-            "• <code>ins:</code> searches myinstants.com (millions of meme sounds)\n"
-            "• <code>web:</code> works too: <code>@{bot} web: bruh</code>\n"
-            "• No prefix = sounds uploaded to this bot (public)\n\n"
+            "• No prefix = this bot's public sounds first, then internet sounds for the same word: <code>@{bot} laugh</code>\n"
+            "• <code>ins:</code> = internet only (myinstants.com, millions of meme sounds)\n"
+            "• <code>web:</code> works too: <code>@{bot} web: bruh</code>\n\n"
             "Here in this chat you can also send <code>/internet bruh</code> "
             "and I will send matching internet sounds.\n\n"
             "Internet sounds are streamed from myinstants.com — they are not "
@@ -189,9 +193,11 @@ TEXT = {
         "internet_hint_title": "🌍 Type a word after ins:",
         "internet_hint": "Example: @{bot} ins: laugh — searches myinstants.com",
         "internet_no_title": "🌍 No internet sounds found",
-        "internet_no_desc": "Try another word after ins:",
+        "internet_no_desc": "Try another word",
         "internet_fail_title": "🌍 Internet search failed",
         "internet_fail_desc": "Site slow/unreachable — try again in a minute",
+        "inline_hint_title": "🔍 Type a word to search",
+        "inline_hint_desc": "Example: @{bot} laugh — bot sounds + internet sounds",
         "admin_help": (
             "\n\n👑 <b>Admin</b>\n/admin — button dashboard (Stats, Users, Sounds, "
             "Top, Recent, Broadcast, Ban/Unban)\n"
@@ -204,7 +210,7 @@ TEXT = {
             "❓ <b>How to use</b>\n\n"
             "1️⃣ In <b>any chat</b>, type <code>@{bot}</code> + a word, e.g. <code>@{bot} laugh</code>\n"
             "2️⃣ Tap a sound to send it.\n"
-            "3️⃣ Empty search shows popular sounds.\n\n"
+            "3️⃣ Bot sounds come first, internet sounds after. Empty search shows popular sounds. <code>ins: laugh</code> = internet only.\n\n"
             "<b>Commands</b>\n"
             "/add — add a new sound\n/internet — 🌍 search myinstants.com: type <code>@{bot} ins: laugh</code> in any chat\n/mysounds — your sounds (play / delete)\n"
             "/popular — most used sounds\n/myid — show my Telegram ID\n/language — አማርኛ / English\n/cancel — stop adding\n\n"
@@ -212,7 +218,7 @@ TEXT = {
         ),
     },
     "am": {
-        "welcome": "🔊 <b>የድምፅ ቦርድ ቦት</b>\n\nበማንኛውም ቻት ውስጥ ተጠቀምብኝ፦ <code>@{bot} ሳቅ</code> ብለህ ጽፈህ ድምፁን ንካ።\n\n🌍 <b>ሁሉም ድምፆች ለሁሉም ክፍት ናቸው</b> — ማንኛውም ሰው ሁሉንም ድምፅ ፈልጎ መላክ ይችላል።\n🌍 ኢንተርኔት፦ <code>@{bot} ins: laugh</code> myinstants.com ይፈልጋል።\n➕ የራስህን ድምፅ ጨምር፣ ከዚያ በየቦታው ላክ!",
+        "welcome": "🔊 <b>የድምፅ ቦርድ ቦት</b>\n\nበማንኛውም ቻት ውስጥ ተጠቀምብኝ፦ <code>@{bot} ሳቅ</code> ብለህ ጽፈህ ድምፁን ንካ።\n\n🌍 <b>ሁሉም ድምፆች ለሁሉም ክፍት ናቸው</b> — ማንኛውም ሰው ሁሉንም ድምፅ ፈልጎ መላክ ይችላል።\n🌍 የኢንተርኔት ድምፆችም ይካተታሉ — <code>@{bot} laugh</code> የቦቱን + የኢንተርኔት ድምፆች ያሳያል። <code>ins: laugh</code> = ኢንተርኔት ብቻ።\n➕ የራስህን ድምፅ ጨምር፣ ከዚያ በየቦታው ላክ!",
         "add": "➕ ድምፅ ጨምር", "mine": "🎧 ድምፆቼ", "popular": "🔥 ታዋቂ",
         "help_btn": "❓ እገዛ", "lang_btn": "🌐 English", "admin_btn": "🛠 Admin",
         "internet_btn": "🌍 የኢንተርኔት ድምፆች",
@@ -242,9 +248,9 @@ TEXT = {
             "🌍 <b>ከኢንተርኔት ድምፅ ፈልግ</b>\n\n"
             "በማንኛውም <b>ቻት</b> ውስጥ ጽፍ፦\n<code>@{bot} ins: laugh</code>\n"
             "ከዚያ ድምፁን ለመላክ ንካው።\n\n"
-            "• <code>ins:</code> myinstants.com ይፈልጋል (ሚሊዮኖች የሚም ድምፆች)\n"
-            "• <code>web:</code> ደግሞ ይሠራል፦ <code>@{bot} web: bruh</code>\n"
-            "• ያለ ቅድመ-ቃል = ወደዚህ ቦት የተጫኑ ድምፆች (ለሁሉም ክፍት)\n\n"
+            "• ያለ ቅድመ-ቃል = መጀመሪያ የዚህ ቦት ድምፆች፣ ከዚያ ለተመሳሳይ ቃል የኢንተርኔት ድምፆች፦ <code>@{bot} laugh</code>\n"
+            "• <code>ins:</code> = ኢንተርኔት ብቻ (myinstants.com)\n"
+            "• <code>web:</code> ደግሞ ይሠራል፦ <code>@{bot} web: bruh</code>\n\n"
             "እዚህም <code>/internet bruh</code> ብለህ መላክ ትችላለህ።\n\n"
             "የኢንተርኔት ድምፆች ከ myinstants.com ይላካሉ — በዚህ ቦት ውስጥ አይቀመጡም።"
         ),
@@ -253,9 +259,11 @@ TEXT = {
         "internet_hint_title": "🌍 ከ ins: በኋላ ቃል ጽፍ",
         "internet_hint": "ምሳሌ፦ @{bot} ins: laugh — myinstants.com ይፈልጋል",
         "internet_no_title": "🌍 የኢንተርኔት ድምፅ አልተገኘም",
-        "internet_no_desc": "ከ ins: በኋላ ሌላ ቃል ሞክር",
+        "internet_no_desc": "ሌላ ቃል ሞክር",
         "internet_fail_title": "🌍 የኢንተርኔት ፍለጋ አልሠራም",
         "internet_fail_desc": "ጣቢያው ቀርቷል — እንደገና ሞክር",
+        "inline_hint_title": "🔍 ለመፈለግ ቃል ጽፍ",
+        "inline_hint_desc": "ምሳሌ፦ @{bot} laugh — የቦቱ + የኢንተርኔት ድምፆች",
         "admin_help": (
             "\n\n👑 <b>አስተዳዳሪ</b>\n/admin — የቁልፍ ዳሽቦርድ (Stats, Users, Sounds, "
             "Top, Recent, Broadcast, Ban/Unban)\n"
@@ -268,7 +276,7 @@ TEXT = {
             "❓ <b>እንዴት እንደሚጠቀሙ</b>\n\n"
             "1️⃣ በማንኛውም <b>ቻት</b> ውስጥ <code>@{bot}</code> + ቃል ጽፍ፣ ለምሳሌ <code>@{bot} ሳቅ</code>\n"
             "2️⃣ ድምፁን ለመላክ ንካው።\n"
-            "3️⃣ ባዶ ፍለጋ ታዋቂ ድምፆችን ያሳያል።\n\n"
+            "3️⃣ የቦቱ ድምፆች መጀመሪያ፣ የኢንተርኔት ድምፆች ከዚያ። ባዶ ፍለጋ ታዋቂ ድምፆችን ያሳያል። <code>ins: laugh</code> = ኢንተርኔት ብቻ።\n\n"
             "<b>ትዕዛዞች</b>\n"
             "/add — አዲስ ድምፅ ጨምር\n/internet — 🌍 myinstants.com ፈልግ፦ በማንኛውም ቻት <code>@{bot} ins: laugh</code> ጽፍ\n/mysounds — ድምፆችህ (አጫውት / ሰርዝ)\n"
             "/popular — በጣም የተጠቀሙ ድምፆች\n/myid — የቴሌግራም IDዬን አሳይ\n/language — አማርኛ / English\n/cancel — መጨመር አቁም\n\n"
@@ -1721,7 +1729,9 @@ async def fallback(message: Message, state: FSMContext):
 
 
 # ---------------------------------------------------------------- internet search
-# Like @comsobot: `ins: <word>` searches myinstants.com. The public search
+# Like @comsobot: `ins: <word>` searches myinstants.com (internet only);
+# plain `<word>` appends these results after local public sounds (see
+# _inline_search). The public search
 # page (no login) is /en/search/?name=<query> and each result button plays
 # a direct MP3 under /media/sounds/. We parse title + MP3 URL and hand the
 # URL to Telegram as inline audio; the file is never downloaded or hosted
@@ -1733,7 +1743,7 @@ def parse_internet_query(raw: str):
     return m.group(1).strip() if m else None
 
 
-def parse_myinstants_html(page: str, limit: int = INLINE_LIMIT):
+def parse_myinstants_html(page: str, limit: int = INLINE_TOTAL_LIMIT):
     """Extract [{title, url}] from a myinstants search page, in page order."""
     # Result buttons: onclick="play('/media/sounds/bruh.mp3', ...)"
     mp3s = re.findall(r"play\(\s*['\"](/media/sounds/[^'\"]+\.mp3)['\"]", page or "")
@@ -1779,7 +1789,7 @@ def _fetch_myinstants_html(query: str) -> str:
         return resp.read(2_000_000).decode("utf-8", "replace")
 
 
-async def search_myinstants(query: str, limit: int = INLINE_LIMIT):
+async def search_myinstants(query: str, limit: int = INLINE_TOTAL_LIMIT):
     """Cached async search. Returns [] on no results; raises on fetch failure
     so callers can show a graceful 'try again' instead of silence."""
     q = " ".join((query or "").split()).lower()[:64]
@@ -1790,7 +1800,7 @@ async def search_myinstants(query: str, limit: int = INLINE_LIMIT):
     if hit and hit[0] > now:
         return hit[1][:limit]
     page = await asyncio.to_thread(_fetch_myinstants_html, q)
-    results = parse_myinstants_html(page, limit=INLINE_LIMIT)
+    results = parse_myinstants_html(page, limit=INLINE_TOTAL_LIMIT)
     _internet_cache[q] = (now + MYINSTANTS_CACHE_TTL, results)
     if len(_internet_cache) > 200:  # keep memory bounded
         for k in [k for k, v in _internet_cache.items() if v[0] <= now]:
@@ -1802,6 +1812,31 @@ def _internet_article(rid: str, title: str, desc: str, text: str):
     return InlineQueryResultArticle(
         id=rid, title=title, description=desc,
         input_message_content=InputTextMessageContent(message_text=text))
+
+
+def _norm_title(title: str) -> str:
+    """Title key for deduping local vs internet results."""
+    return re.sub(r"[^0-9a-z]+", " ", (title or "").lower()).strip()
+
+
+def _local_inline_result(r):
+    rid = str(r["id"])  # result id = sound id, used to count uses
+    if r["file_type"] == "voice":
+        return InlineQueryResultCachedVoice(
+            id=rid, voice_file_id=r["file_id"], title=r["title"],
+            caption=f"🔊 {r['title']}")
+    if r["file_type"] == "audio":
+        return InlineQueryResultCachedAudio(
+            id=rid, audio_file_id=r["file_id"], caption=f"🔊 {r['title']}")
+    return InlineQueryResultCachedVideo(
+        id=rid, video_file_id=r["file_id"], title=r["title"],
+        caption=f"🔊 {r['title']}")
+
+
+def _internet_inline_result(r, i: int):
+    return InlineQueryResultAudio(
+        id=f"ins:{i}", audio_url=r["url"], title=r["title"],
+        caption=f"🌍 {r['title']} (myinstants.com)")
 
 
 async def _inline_internet(query: InlineQuery, term: str, lang: str):
@@ -1830,12 +1865,8 @@ async def _inline_internet(query: InlineQuery, term: str, lang: str):
                                  query=html.escape(term)))],
             cache_time=30, is_personal=True)
         return
-    results = [
-        InlineQueryResultAudio(
-            id=f"ins:{i}", audio_url=r["url"], title=r["title"],
-            caption=f"🌍 {r['title']} (myinstants.com)")
-        for i, r in enumerate(found)
-    ]
+    results = [_internet_inline_result(r, i)
+               for i, r in enumerate(found[:INLINE_TOTAL_LIMIT])]
     await query.answer(
         results, cache_time=300, is_personal=False,
         button=InlineQueryResultsButton(text="➕ Add a sound",
@@ -1895,32 +1926,64 @@ async def _inline_search(query: InlineQuery):
     if is_banned(query.from_user.id):
         await query.answer([], cache_time=5, is_personal=True)
         return
+    lang = get_lang(query.from_user.id)
     term = parse_internet_query(query.query)
-    if term is not None:  # ins: / web: -> myinstants.com, like @comsobot
-        await _inline_internet(query, term, get_lang(query.from_user.id))
+    if term is not None:  # ins: / web: -> internet only, like @comsobot
+        await _inline_internet(query, term, lang)
         return
-    rows = search_sounds(query.query)
-    results = []
-    for r in rows:
-        rid = str(r["id"])  # result id = sound id, used to count uses
-        if r["file_type"] == "voice":
-            results.append(InlineQueryResultCachedVoice(
-                id=rid, voice_file_id=r["file_id"], title=r["title"],
-                caption=f"🔊 {r['title']}",
-            ))
-        elif r["file_type"] == "audio":
-            results.append(InlineQueryResultCachedAudio(
-                id=rid, audio_file_id=r["file_id"], caption=f"🔊 {r['title']}",
-            ))
+    text = (query.query or "").strip()
+    button = InlineQueryResultsButton(text="➕ Add a sound",
+                                      start_parameter="add")
+    if not text:
+        # Empty search: popular local sounds + a hint (no internet call).
+        rows = search_sounds("", limit=INLINE_TOTAL_LIMIT - 1)
+        results = [_local_inline_result(r) for r in rows]
+        hint = t(lang, "inline_hint_desc", bot=BOT_USERNAME)
+        results.append(_internet_article(
+            "hint", t(lang, "inline_hint_title"), hint, hint))
+        await query.answer(results[:INLINE_TOTAL_LIMIT], cache_time=0,
+                           is_personal=True, button=button)
+        return
+    # Plain search (what people actually type: "@Voice_Funbot laugh"):
+    # this bot's public sounds first, then internet results for the same
+    # word appended — so it never looks empty just because nobody has
+    # uploaded that sound yet. Deduped by title/URL, capped at 50 total.
+    rows = search_sounds(text, limit=INLINE_TOTAL_LIMIT)
+    results = [_local_inline_result(r) for r in rows]
+    seen_titles = {_norm_title(r["title"]) for r in rows}
+    found = []
+    internet_failed = False
+    if len(results) < INLINE_TOTAL_LIMIT:
+        try:
+            found = await search_myinstants(text, limit=INLINE_TOTAL_LIMIT)
+        except Exception:
+            # Local results still show; failure only matters if we have
+            # nothing at all to show.
+            log.exception("myinstants search failed for %r", text)
+            internet_failed = True
+    seen_urls = set()
+    for r in found:
+        if len(results) >= INLINE_TOTAL_LIMIT:
+            break
+        key = _norm_title(r["title"])
+        if r["url"] in seen_urls or (key and key in seen_titles):
+            continue
+        seen_urls.add(r["url"])
+        if key:
+            seen_titles.add(key)
+        results.append(_internet_inline_result(r, len(results)))
+    if not results:  # nothing local, nothing internet: never silence
+        if internet_failed:
+            results = [_internet_article(
+                "ins:fail", t(lang, "internet_fail_title"),
+                t(lang, "internet_fail_desc"), t(lang, "internet_failed"))]
         else:
-            results.append(InlineQueryResultCachedVideo(
-                id=rid, video_file_id=r["file_id"], title=r["title"],
-                caption=f"🔊 {r['title']}",
-            ))
-    await query.answer(
-        results, cache_time=0, is_personal=True,
-        button=InlineQueryResultsButton(text="➕ Add a sound",
-                                        start_parameter="add"))
+            results = [_internet_article(
+                "ins:none", t(lang, "internet_no_title"),
+                t(lang, "internet_no_desc"),
+                t(lang, "internet_none", query=html.escape(text)))]
+    await query.answer(results[:INLINE_TOTAL_LIMIT], cache_time=0,
+                       is_personal=True, button=button)
 
 
 @router.chosen_inline_result()

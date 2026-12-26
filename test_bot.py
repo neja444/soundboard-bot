@@ -269,6 +269,10 @@ class PublicSoundsTests(unittest.TestCase):
     """Neja's rule: every bot sound must be public for everyone."""
 
     def test_user_b_inline_finds_user_a_sound(self):
+        orig = bot._fetch_myinstants_html
+        bot._fetch_myinstants_html = lambda q: "<html>none</html>"
+        self.addCleanup(setattr, bot, "_fetch_myinstants_html", orig)
+        bot._internet_cache.clear()
         bot.add_sound(1001, "public zebra giggle", "zebra", "fidz", "audio")
         sent = {}
 
@@ -443,3 +447,116 @@ class InternetSearchTests(unittest.TestCase):
                                         bot="Voice_Funbot"))
             self.assertIn("myinstants.com",
                           bot.t(lang, "internet_help", bot="Voice_Funbot"))
+
+
+class PlainInlineSearchTests(unittest.TestCase):
+    """Plain `@Voice_Funbot laugh` (no ins:): local public sounds first,
+    then internet results appended, deduped, capped at 50 total.
+    HTTP mocked — no network."""
+
+    def setUp(self):
+        bot._internet_cache.clear()
+        self._orig_fetch = bot._fetch_myinstants_html
+
+    def tearDown(self):
+        bot._fetch_myinstants_html = self._orig_fetch
+        bot._internet_cache.clear()
+
+    def _inline(self, query_text, uid=2002):
+        sent = {}
+        class FakeInlineQuery:
+            from_user = SimpleNamespace(id=uid, username="b",
+                                        first_name="B", language_code="en")
+            query = query_text
+            async def answer(self, results, **kw):
+                sent["results"] = results
+                sent["kw"] = kw
+        asyncio.run(bot._inline_search(FakeInlineQuery()))
+        return sent
+
+    def test_plain_no_local_shows_internet(self):
+        # Neja's case: types "@Voice_Funbot no" / "laugh", nothing uploaded.
+        bot._fetch_myinstants_html = lambda q: SAMPLE_MYINSTANTS_HTML
+        sent = self._inline("nomatchzzq")
+        self.assertEqual(len(sent["results"]), 2)
+        self.assertEqual(sent["results"][0].title, "Bruh Sound")
+        self.assertTrue(sent["results"][0].audio_url.endswith("/bruh.mp3"))
+
+    def test_plain_local_first_then_internet_deduped(self):
+        bot.add_sound(1001, "Bruh Sound", "plainmixzz", "fidpm", "audio")
+        bot._fetch_myinstants_html = lambda q: SAMPLE_MYINSTANTS_HTML
+        sent = self._inline("plainmixzz")
+        results = sent["results"]
+        # local first, internet "Bruh Sound" duplicate skipped, Vine appended
+        self.assertIn("Bruh Sound", results[0].caption)
+        self.assertFalse(hasattr(results[0], "audio_url"))
+        self.assertEqual(len(results), 2)
+        self.assertEqual(results[1].title, "Vine & Boom")
+        self.assertTrue(results[1].audio_url.endswith("/vine-boom.mp3"))
+        ids = [r.id for r in results]
+        self.assertEqual(len(ids), len(set(ids)))
+
+    def test_plain_cap_50_local_first(self):
+        for i in range(40):
+            bot.add_sound(1001, f"cap local {i}", "captestzz",
+                          f"fidcap{i}", "audio")
+        html = "".join(
+            f"<div onclick=\"play('/media/sounds/cap{i}.mp3')\"></div>"
+            f"<div class=\"instant-link\"><a href=\"/en/instant/cap{i}/\">"
+            f"Cap Internet {i}</a></div>" for i in range(60))
+        bot._fetch_myinstants_html = lambda q: html
+        sent = self._inline("captestzz")
+        results = sent["results"]
+        self.assertEqual(len(results), 50)
+        self.assertTrue(all(not hasattr(r, "audio_url")
+                            for r in results[:40]))
+        self.assertTrue(all(hasattr(r, "audio_url") for r in results[40:]))
+        ids = [r.id for r in results]
+        self.assertEqual(len(ids), len(set(ids)))
+
+    def test_plain_empty_query_popular_plus_hint_no_internet_call(self):
+        calls = []
+        def fake_fetch(q):
+            calls.append(q)
+            return SAMPLE_MYINSTANTS_HTML
+        bot._fetch_myinstants_html = fake_fetch
+        sent = self._inline("")
+        results = sent["results"]
+        self.assertEqual(calls, [])  # empty stays local popular + hint
+        self.assertLessEqual(len(results), 50)
+        self.assertIn("Type a word", results[-1].title)
+        self.assertTrue(all(not hasattr(r, "audio_url")
+                            for r in results[:-1]))
+
+    def test_plain_internet_failure_local_still_shows(self):
+        bot.add_sound(1001, "offline local zz", "offlinezz", "fidof",
+                      "audio")
+        def boom(q):
+            raise OSError("network down")
+        bot._fetch_myinstants_html = boom
+        sent = self._inline("offlinezz")
+        self.assertEqual(len(sent["results"]), 1)
+        self.assertIn("offline local zz", sent["results"][0].caption)
+
+    def test_plain_nothing_anywhere_not_silent(self):
+        bot._fetch_myinstants_html = lambda q: "<html>none</html>"
+        sent = self._inline("absentzzq")
+        self.assertEqual(len(sent["results"]), 1)
+        self.assertIn("No internet sounds", sent["results"][0].title)
+        def boom(q):
+            raise OSError("network down")
+        bot._fetch_myinstants_html = boom
+        bot._internet_cache.clear()
+        sent = self._inline("absentzzq")
+        self.assertIn("failed", sent["results"][0].title.lower())
+
+    def test_ins_stays_internet_only(self):
+        bot.add_sound(1001, "local only zz", "insonlyzz", "fidio", "audio")
+        bot._fetch_myinstants_html = lambda q: SAMPLE_MYINSTANTS_HTML
+        sent = self._inline("ins: insonlyzz")
+        self.assertEqual(len(sent["results"]), 2)
+        self.assertTrue(all(hasattr(r, "audio_url")
+                            for r in sent["results"]))
+        sent = self._inline("web: insonlyzz")
+        self.assertTrue(all(hasattr(r, "audio_url")
+                            for r in sent["results"]))

@@ -12,8 +12,11 @@ only — no media files on disk).
 
 ## Features
 
-- **Inline mode search** — `@YourBotName <word>` in any chat; empty search
-  shows popular sounds. Every word must match the title or tags.
+- **Inline mode search** — `@YourBotName <word>` in any chat shows this
+  bot's public sounds first (every word must match title or tags), then
+  appends internet (myinstants.com) results for the same word, deduped,
+  max 50 total — so plain search never comes back empty. Empty search
+  shows popular local sounds + a hint.
 - **Add sound flow** — `/add` or ➕ button → title → tags → voice/audio/video
   (max **20 MB**, max **60 seconds**). Media can also be sent first: caption
   becomes the title, or the bot asks title/tags after. **Videos, video notes
@@ -22,7 +25,7 @@ only — no media files on disk).
   (no audio track / ffmpeg missing) nothing is saved and the user is told.
 - **My sounds** — `/mysounds`, tap ▶️ to play, 🗑️ to delete (own sounds only).
 - **Popular** — `/popular`, ranked by how many times a sound was sent inline.
-- **Internet search** — like @comsobot: in any chat type `@Voice_Funbot ins: laugh` (alias `web:`) to search **myinstants.com** public sounds and send the MP3 by URL. `/internet` (🌍 Internet sounds button) explains it; `/internet bruh` sends matches in DM. Internet sounds are streamed from myinstants.com, never downloaded/hosted/saved by this bot. Search uses the public page `https://www.myinstants.com/en/search/?name=<query>` with an 8s timeout (`MYINSTANTS_TIMEOUT`), a bot User-Agent, and a 10-minute in-memory cache. Failures show a graceful retry message inline.
+- **Internet search** — like @comsobot: plain `@Voice_Funbot laugh` already includes internet results after local sounds; `@Voice_Funbot ins: laugh` (alias `web:`) is internet-only, searching **myinstants.com** public sounds and sending the MP3 by URL. `/internet` (🌍 Internet sounds button) explains it; `/internet bruh` sends matches in DM. Internet sounds are streamed from myinstants.com, never downloaded/hosted/saved by this bot. Search uses the public page `https://www.myinstants.com/en/search/?name=<query>` with an 8s timeout (`MYINSTANTS_TIMEOUT`), a bot User-Agent, and a 10-minute in-memory cache. Failures show a graceful retry message inline.
 - **Help** — `/help`. **Language** — `/language` switches English ⇄ አማርኛ.
 - `/cancel` stops the add flow at any step.
 - **Admin button dashboard** — `/admin` (admins only, see below) opens an
