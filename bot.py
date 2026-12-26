@@ -10,6 +10,9 @@ Features
   inline search always sends audio/voice, never the original video.
 - SQLite storage of Telegram file_id (no media files stored on disk).
 - My sounds, delete, popular sounds, help.
+- Internet search like @comsobot: inline `ins: <word>` (alias `web:`)
+  searches myinstants.com public sounds and sends the MP3 by URL
+  (nothing downloaded/hosted here). /internet explains it.
 - Admin dashboard (/admin): inline-button panel — Stats, Users, Sounds, Top,
   Recent, Broadcast (button flow with confirm), Ban/Unban, Refresh, Back,
   with paginated user/sound lists. The old admin commands still work too.
@@ -29,6 +32,9 @@ import shutil
 import sqlite3
 import tempfile
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -49,7 +55,10 @@ from aiogram.types import (
     InlineQuery,
     InlineQueryResultCachedAudio,
     InlineQueryResultCachedVideo,
+    InlineQueryResultArticle,
+    InlineQueryResultAudio,
     InlineQueryResultCachedVoice,
+    InputTextMessageContent,
     InlineQueryResultsButton,
     KeyboardButton,
     Message,
@@ -118,6 +127,16 @@ DB_PATH = resolve_db_path()
 MAX_BYTES = 19_500_000
 MAX_SECONDS = 60                  # 60 seconds
 INLINE_LIMIT = 30
+# Internet search (myinstants.com, like @comsobot's `ins:` prefix).
+# Public search page, no login: /en/search/?name=<query>; sounds are
+# direct MP3s under /media/sounds/. We only pass the URL to Telegram
+# inline audio — we never download, store or re-host the file.
+MYINSTANTS_SEARCH_URL = "https://www.myinstants.com/en/search/"
+MYINSTANTS_TIMEOUT = float(os.getenv("MYINSTANTS_TIMEOUT", "8"))
+MYINSTANTS_CACHE_TTL = 600  # seconds; be polite, don't re-hit the site
+MYINSTANTS_USER_AGENT = ("VoiceFunBot/1.0 (Telegram soundboard; "
+                         "+https://www.myinstants.com/)")
+_internet_cache = {}  # query -> (expires_at, [ {title,url}, ... ])
 ADMIN_PAGE_SIZE = 8  # users / sounds per dashboard page
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -126,9 +145,10 @@ log = logging.getLogger("soundboard")
 # ---------------------------------------------------------------- i18n
 TEXT = {
     "en": {
-        "welcome": "🔊 <b>Soundboard Bot</b>\n\nUse me in any chat: type <code>@{bot} laugh</code> and tap a sound.\n\n🌍 <b>All sounds are public</b> — everyone can find and send every sound.\n➕ Add your own sound, then send it everywhere!",
+        "welcome": "🔊 <b>Soundboard Bot</b>\n\nUse me in any chat: type <code>@{bot} laugh</code> and tap a sound.\n\n🌍 <b>All sounds are public</b> — everyone can find and send every sound.\n🌍 Internet: <code>@{bot} ins: laugh</code> searches myinstants.com.\n➕ Add your own sound, then send it everywhere!",
         "add": "➕ Add sound", "mine": "🎧 My sounds", "popular": "🔥 Popular",
         "help_btn": "❓ Help", "lang_btn": "🌐 አማርኛ", "admin_btn": "🛠 Admin",
+        "internet_btn": "🌍 Internet sounds",
         "error": "⚠️ Something went wrong. Send /start and try again.",
         "inline_off": "⚠️ <b>Inline mode is OFF</b> — searching sounds in other chats will not work until the owner enables it in @BotFather: /setinline, choose this bot, set placeholder <code>Search sounds...</code>. Also /setinlinefeedback → Enabled.",
         "ask_title": "✏️ Send the <b>title</b> of your sound (e.g. <i>funny laugh</i>).\nSend /cancel to stop.",
@@ -151,6 +171,27 @@ TEXT = {
         "banned": "🚫 You are banned from using this bot.",
         "not_admin": "⛔ Admin only.\nYour Telegram ID is <code>{uid}</code>.\nSend /myid to see it. The owner must put this ID in ADMIN_IDS (Railway variables) and redeploy.",
         "myid": "🆔 Your Telegram ID: <code>{uid}</code>\nUsername: {username}\nAdmin: {admin}",
+        "internet_help": (
+            "🌍 <b>Search sounds from the internet</b>\n\n"
+            "In <b>any chat</b> type:\n<code>@{bot} ins: laugh</code>\n"
+            "then tap a sound to send it.\n\n"
+            "• <code>ins:</code> searches myinstants.com (millions of meme sounds)\n"
+            "• <code>web:</code> works too: <code>@{bot} web: bruh</code>\n"
+            "• No prefix = sounds uploaded to this bot (public)\n\n"
+            "Here in this chat you can also send <code>/internet bruh</code> "
+            "and I will send matching internet sounds.\n\n"
+            "Internet sounds are streamed from myinstants.com — they are not "
+            "saved in this bot. To keep one forever, download it and add it "
+            "with ➕ Add sound."
+        ),
+        "internet_none": "🌍 No internet sounds found for <b>{query}</b>. Try another word, e.g. <code>/internet laugh</code>.",
+        "internet_failed": "🌍 Internet search failed right now (site slow/unreachable). Try again in a minute.",
+        "internet_hint_title": "🌍 Type a word after ins:",
+        "internet_hint": "Example: @{bot} ins: laugh — searches myinstants.com",
+        "internet_no_title": "🌍 No internet sounds found",
+        "internet_no_desc": "Try another word after ins:",
+        "internet_fail_title": "🌍 Internet search failed",
+        "internet_fail_desc": "Site slow/unreachable — try again in a minute",
         "admin_help": (
             "\n\n👑 <b>Admin</b>\n/admin — button dashboard (Stats, Users, Sounds, "
             "Top, Recent, Broadcast, Ban/Unban)\n"
@@ -165,15 +206,16 @@ TEXT = {
             "2️⃣ Tap a sound to send it.\n"
             "3️⃣ Empty search shows popular sounds.\n\n"
             "<b>Commands</b>\n"
-            "/add — add a new sound\n/mysounds — your sounds (play / delete)\n"
+            "/add — add a new sound\n/internet — 🌍 search myinstants.com: type <code>@{bot} ins: laugh</code> in any chat\n/mysounds — your sounds (play / delete)\n"
             "/popular — most used sounds\n/myid — show my Telegram ID\n/language — አማርኛ / English\n/cancel — stop adding\n\n"
             "🌍 Every sound is <b>public</b>: anyone can search and send any sound, whoever uploaded it. Only the uploader (or an admin) can delete it.\n\nLimits: voice/audio/video, max 20 MB, max 60 seconds. Videos are converted to audio. You can also send the media first with a caption — the caption becomes the title."
         ),
     },
     "am": {
-        "welcome": "🔊 <b>የድምፅ ቦርድ ቦት</b>\n\nበማንኛውም ቻት ውስጥ ተጠቀምብኝ፦ <code>@{bot} ሳቅ</code> ብለህ ጽፈህ ድምፁን ንካ።\n\n🌍 <b>ሁሉም ድምፆች ለሁሉም ክፍት ናቸው</b> — ማንኛውም ሰው ሁሉንም ድምፅ ፈልጎ መላክ ይችላል።\n➕ የራስህን ድምፅ ጨምር፣ ከዚያ በየቦታው ላክ!",
+        "welcome": "🔊 <b>የድምፅ ቦርድ ቦት</b>\n\nበማንኛውም ቻት ውስጥ ተጠቀምብኝ፦ <code>@{bot} ሳቅ</code> ብለህ ጽፈህ ድምፁን ንካ።\n\n🌍 <b>ሁሉም ድምፆች ለሁሉም ክፍት ናቸው</b> — ማንኛውም ሰው ሁሉንም ድምፅ ፈልጎ መላክ ይችላል።\n🌍 ኢንተርኔት፦ <code>@{bot} ins: laugh</code> myinstants.com ይፈልጋል።\n➕ የራስህን ድምፅ ጨምር፣ ከዚያ በየቦታው ላክ!",
         "add": "➕ ድምፅ ጨምር", "mine": "🎧 ድምፆቼ", "popular": "🔥 ታዋቂ",
         "help_btn": "❓ እገዛ", "lang_btn": "🌐 English", "admin_btn": "🛠 Admin",
+        "internet_btn": "🌍 የኢንተርኔት ድምፆች",
         "error": "⚠️ የሆነ ችግር ተፈጥሯል። /start ላክና እንደገና ሞክር።",
         "inline_off": "⚠️ <b>Inline mode ጠፍቷል</b> — ባለቤቱ በ @BotFather ውስጥ /setinline ብሎ እስኪያበራ ድረስ በሌሎች ቻቶች ድምፅ መፈለግ አይሠራም።",
         "ask_title": "✏️ የድምፁን <b>ርዕስ</b> ላክ (ለምሳሌ <i>አስቂኝ ሳቅ</i>)።\nለማቆም /cancel ላክ።",
@@ -196,6 +238,24 @@ TEXT = {
         "banned": "🚫 ከዚህ ቦት ተከልክለሃል።",
         "not_admin": "⛔ ለአስተዳዳሪ ብቻ።\nየቴሌግራም IDህ <code>{uid}</code> ነው።\n/myid ላክ። ባለቤቱ ይህን ID በ ADMIN_IDS ውስጥ አስገብቶ እንደገና መላክ አለበት።",
         "myid": "🆔 የቴሌግራም IDህ፦ <code>{uid}</code>\nየተጠቃሚ ስም፦ {username}\nአስተዳዳሪ፦ {admin}",
+        "internet_help": (
+            "🌍 <b>ከኢንተርኔት ድምፅ ፈልግ</b>\n\n"
+            "በማንኛውም <b>ቻት</b> ውስጥ ጽፍ፦\n<code>@{bot} ins: laugh</code>\n"
+            "ከዚያ ድምፁን ለመላክ ንካው።\n\n"
+            "• <code>ins:</code> myinstants.com ይፈልጋል (ሚሊዮኖች የሚም ድምፆች)\n"
+            "• <code>web:</code> ደግሞ ይሠራል፦ <code>@{bot} web: bruh</code>\n"
+            "• ያለ ቅድመ-ቃል = ወደዚህ ቦት የተጫኑ ድምፆች (ለሁሉም ክፍት)\n\n"
+            "እዚህም <code>/internet bruh</code> ብለህ መላክ ትችላለህ።\n\n"
+            "የኢንተርኔት ድምፆች ከ myinstants.com ይላካሉ — በዚህ ቦት ውስጥ አይቀመጡም።"
+        ),
+        "internet_none": "🌍 ለ <b>{query}</b> የኢንተርኔት ድምፅ አልተገኘም። ሌላ ቃል ሞክር።",
+        "internet_failed": "🌍 የኢንተርኔት ፍለጋው አሁን አልሠራም። ከአንድ ደቂቃ በኋላ እንደገና ሞክር።",
+        "internet_hint_title": "🌍 ከ ins: በኋላ ቃል ጽፍ",
+        "internet_hint": "ምሳሌ፦ @{bot} ins: laugh — myinstants.com ይፈልጋል",
+        "internet_no_title": "🌍 የኢንተርኔት ድምፅ አልተገኘም",
+        "internet_no_desc": "ከ ins: በኋላ ሌላ ቃል ሞክር",
+        "internet_fail_title": "🌍 የኢንተርኔት ፍለጋ አልሠራም",
+        "internet_fail_desc": "ጣቢያው ቀርቷል — እንደገና ሞክር",
         "admin_help": (
             "\n\n👑 <b>አስተዳዳሪ</b>\n/admin — የቁልፍ ዳሽቦርድ (Stats, Users, Sounds, "
             "Top, Recent, Broadcast, Ban/Unban)\n"
@@ -210,7 +270,7 @@ TEXT = {
             "2️⃣ ድምፁን ለመላክ ንካው።\n"
             "3️⃣ ባዶ ፍለጋ ታዋቂ ድምፆችን ያሳያል።\n\n"
             "<b>ትዕዛዞች</b>\n"
-            "/add — አዲስ ድምፅ ጨምር\n/mysounds — ድምፆችህ (አጫውት / ሰርዝ)\n"
+            "/add — አዲስ ድምፅ ጨምር\n/internet — 🌍 myinstants.com ፈልግ፦ በማንኛውም ቻት <code>@{bot} ins: laugh</code> ጽፍ\n/mysounds — ድምፆችህ (አጫውት / ሰርዝ)\n"
             "/popular — በጣም የተጠቀሙ ድምፆች\n/myid — የቴሌግራም IDዬን አሳይ\n/language — አማርኛ / English\n/cancel — መጨመር አቁም\n\n"
             "🌍 ሁሉም ድምፆች ለሁሉም ክፍት ናቸው፦ ማንኛውም ሰው ማንኛውንም ድምፅ ፈልጎ መላክ ይችላል። መሰረዝ የሚችለው የጫነው ሰው ወይም አስተዳዳሪ ብቻ ነው።\n\nገደብ፦ ድምፅ/ኦዲዮ/ቪዲዮ፣ ከፍተኛ 20 MB፣ 60 ሰከንድ።"
         ),
@@ -441,8 +501,8 @@ def search_sounds(query: str, limit: int = INLINE_LIMIT):
 def main_keyboard(lang: str, admin: bool = False) -> ReplyKeyboardMarkup:
     rows = [
         [KeyboardButton(text=t(lang, "add")), KeyboardButton(text=t(lang, "mine"))],
-        [KeyboardButton(text=t(lang, "popular")), KeyboardButton(text=t(lang, "help_btn"))],
-        [KeyboardButton(text=t(lang, "lang_btn"))],
+        [KeyboardButton(text=t(lang, "popular")), KeyboardButton(text=t(lang, "internet_btn"))],
+        [KeyboardButton(text=t(lang, "help_btn")), KeyboardButton(text=t(lang, "lang_btn"))],
     ]
     if admin:  # admins must SEE the admin page, not guess /admin
         rows.append([KeyboardButton(text=t(lang, "admin_btn"))])
@@ -1659,6 +1719,164 @@ async def fallback(message: Message, state: FSMContext):
             parse_mode="HTML")
 
 
+
+# ---------------------------------------------------------------- internet search
+# Like @comsobot: `ins: <word>` searches myinstants.com. The public search
+# page (no login) is /en/search/?name=<query> and each result button plays
+# a direct MP3 under /media/sounds/. We parse title + MP3 URL and hand the
+# URL to Telegram as inline audio; the file is never downloaded or hosted
+# by this bot. Results are cached and requests time out politely.
+
+def parse_internet_query(raw: str):
+    """Return the internet search term if raw starts with ins:/web:, else None."""
+    m = re.match(r"\s*(?:ins|web)\s*:\s*(.*)$", raw or "", re.IGNORECASE | re.DOTALL)
+    return m.group(1).strip() if m else None
+
+
+def parse_myinstants_html(page: str, limit: int = INLINE_LIMIT):
+    """Extract [{title, url}] from a myinstants search page, in page order."""
+    # Result buttons: onclick="play('/media/sounds/bruh.mp3', ...)"
+    mp3s = re.findall(r"play\(\s*['\"](/media/sounds/[^'\"]+\.mp3)['\"]", page or "")
+    # Titles: <div class="instant-link ..."><a href="/en/instant/.../">Bruh</a>
+    titles = re.findall(
+        r'class="instant-link[^"]*"[^>]*>\s*<a[^>]*>(.*?)</a>', page or "",
+        re.IGNORECASE | re.DOTALL)
+    if not titles:  # fallback: any instant page link text
+        titles = re.findall(
+            r'<a[^>]+href="[^"]*/instant/[^"]*"[^>]*>(.*?)</a>', page or "",
+            re.IGNORECASE | re.DOTALL)
+    out, seen = [], set()
+    for i, path in enumerate(mp3s):
+        url = urllib.parse.urljoin("https://www.myinstants.com", path)
+        parts = urllib.parse.urlparse(url)
+        # Only ever hand Telegram a myinstants MP3 URL, nothing else.
+        if parts.hostname not in ("www.myinstants.com", "myinstants.com") \
+                or not parts.path.startswith("/media/sounds/") \
+                or not parts.path.lower().endswith(".mp3") or url in seen:
+            continue
+        seen.add(url)
+        title = ""
+        if i < len(titles):
+            title = html.unescape(re.sub(r"<[^>]+>", "", titles[i])).strip()
+        if not title:  # derive from filename: vine-boom.mp3 -> Vine Boom
+            stem = Path(parts.path).stem.replace("-", " ").replace("_", " ")
+            title = stem.strip().title() or "Internet sound"
+        out.append({"title": title[:64], "url": url})
+        if len(out) >= limit:
+            break
+    return out
+
+
+def _fetch_myinstants_html(query: str) -> str:
+    """Blocking fetch (run in a thread). Raises on network/HTTP errors."""
+    url = MYINSTANTS_SEARCH_URL + "?" + urllib.parse.urlencode({"name": query})
+    req = urllib.request.Request(url, headers={
+        "User-Agent": MYINSTANTS_USER_AGENT,
+        "Accept": "text/html",
+        "Accept-Language": "en",
+    })
+    with urllib.request.urlopen(req, timeout=MYINSTANTS_TIMEOUT) as resp:
+        return resp.read(2_000_000).decode("utf-8", "replace")
+
+
+async def search_myinstants(query: str, limit: int = INLINE_LIMIT):
+    """Cached async search. Returns [] on no results; raises on fetch failure
+    so callers can show a graceful 'try again' instead of silence."""
+    q = " ".join((query or "").split()).lower()[:64]
+    if not q:
+        return []
+    now = time.time()
+    hit = _internet_cache.get(q)
+    if hit and hit[0] > now:
+        return hit[1][:limit]
+    page = await asyncio.to_thread(_fetch_myinstants_html, q)
+    results = parse_myinstants_html(page, limit=INLINE_LIMIT)
+    _internet_cache[q] = (now + MYINSTANTS_CACHE_TTL, results)
+    if len(_internet_cache) > 200:  # keep memory bounded
+        for k in [k for k, v in _internet_cache.items() if v[0] <= now]:
+            _internet_cache.pop(k, None)
+    return results[:limit]
+
+
+def _internet_article(rid: str, title: str, desc: str, text: str):
+    return InlineQueryResultArticle(
+        id=rid, title=title, description=desc,
+        input_message_content=InputTextMessageContent(message_text=text))
+
+
+async def _inline_internet(query: InlineQuery, term: str, lang: str):
+    if not term:
+        await query.answer(
+            [_internet_article("ins:hint", t(lang, "internet_hint_title"),
+                               t(lang, "internet_hint", bot=BOT_USERNAME),
+                               t(lang, "internet_hint", bot=BOT_USERNAME))],
+            cache_time=5, is_personal=True)
+        return
+    try:
+        found = await search_myinstants(term)
+    except Exception:
+        log.exception("myinstants search failed for %r", term)
+        await query.answer(
+            [_internet_article("ins:fail", t(lang, "internet_fail_title"),
+                               t(lang, "internet_fail_desc"),
+                               t(lang, "internet_failed"))],
+            cache_time=5, is_personal=True)
+        return
+    if not found:
+        await query.answer(
+            [_internet_article("ins:none", t(lang, "internet_no_title"),
+                               t(lang, "internet_no_desc"),
+                               t(lang, "internet_none",
+                                 query=html.escape(term)))],
+            cache_time=30, is_personal=True)
+        return
+    results = [
+        InlineQueryResultAudio(
+            id=f"ins:{i}", audio_url=r["url"], title=r["title"],
+            caption=f"🌍 {r['title']} (myinstants.com)")
+        for i, r in enumerate(found)
+    ]
+    await query.answer(
+        results, cache_time=300, is_personal=False,
+        button=InlineQueryResultsButton(text="➕ Add a sound",
+                                        start_parameter="add"))
+
+
+@router.message(F.text.in_({TEXT["en"]["internet_btn"], TEXT["am"]["internet_btn"]}))
+@router.message(Command("internet", "web", "ins"))
+async def internet_cmd(message: Message, command: CommandObject = None):
+    track_user(message.from_user)
+    lang = get_lang(message.from_user.id)
+    if is_banned(message.from_user.id):
+        await message.answer(t(lang, "banned"))
+        return
+    term = ((command.args if command else "") or "").strip()
+    if not term:
+        await message.answer(
+            t(lang, "internet_help", bot=BOT_USERNAME),
+            reply_markup=main_keyboard(lang, is_admin(message.from_user.id)),
+            parse_mode="HTML")
+        return
+    try:
+        found = await search_myinstants(term, limit=5)
+    except Exception:
+        log.exception("myinstants search failed for %r", term)
+        await message.answer(t(lang, "internet_failed"), parse_mode="HTML")
+        return
+    if not found:
+        await message.answer(
+            t(lang, "internet_none", query=html.escape(term)),
+            parse_mode="HTML")
+        return
+    for r in found:  # Telegram fetches the MP3 URL; we host nothing
+        try:
+            await message.answer_audio(
+                r["url"], title=r["title"],
+                caption=f"🌍 {r['title']} (myinstants.com)")
+        except TelegramAPIError:
+            log.exception("sending internet sound failed: %s", r["url"])
+
+
 # ---------------------------------------------------------------- inline mode
 @router.inline_query()
 async def inline_search(query: InlineQuery):
@@ -1676,6 +1894,10 @@ async def _inline_search(query: InlineQuery):
     track_user(query.from_user)
     if is_banned(query.from_user.id):
         await query.answer([], cache_time=5, is_personal=True)
+        return
+    term = parse_internet_query(query.query)
+    if term is not None:  # ins: / web: -> myinstants.com, like @comsobot
+        await _inline_internet(query, term, get_lang(query.from_user.id))
         return
     rows = search_sounds(query.query)
     results = []
@@ -1768,6 +1990,7 @@ async def main() -> None:
             BotCommand(command="add", description="➕ Add a sound"),
             BotCommand(command="mysounds", description="🎧 My sounds"),
             BotCommand(command="popular", description="🔥 Popular sounds"),
+            BotCommand(command="internet", description="🌍 Internet sounds (ins:)"),
             BotCommand(command="admin", description="🛠 Admin dashboard"),
             BotCommand(command="myid", description="🆔 My Telegram ID"),
             BotCommand(command="language", description="🌐 አማርኛ / English"),

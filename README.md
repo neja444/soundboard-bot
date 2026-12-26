@@ -22,6 +22,7 @@ only — no media files on disk).
   (no audio track / ffmpeg missing) nothing is saved and the user is told.
 - **My sounds** — `/mysounds`, tap ▶️ to play, 🗑️ to delete (own sounds only).
 - **Popular** — `/popular`, ranked by how many times a sound was sent inline.
+- **Internet search** — like @comsobot: in any chat type `@Voice_Funbot ins: laugh` (alias `web:`) to search **myinstants.com** public sounds and send the MP3 by URL. `/internet` (🌍 Internet sounds button) explains it; `/internet bruh` sends matches in DM. Internet sounds are streamed from myinstants.com, never downloaded/hosted/saved by this bot. Search uses the public page `https://www.myinstants.com/en/search/?name=<query>` with an 8s timeout (`MYINSTANTS_TIMEOUT`), a bot User-Agent, and a 10-minute in-memory cache. Failures show a graceful retry message inline.
 - **Help** — `/help`. **Language** — `/language` switches English ⇄ አማርኛ.
 - `/cancel` stops the add flow at any step.
 - **Admin button dashboard** — `/admin` (admins only, see below) opens an
@@ -65,6 +66,7 @@ Optional but nice:
   add - Add a new sound / አዲስ ድምፅ ጨምር
   mysounds - My sounds / ድምፆቼ
   popular - Popular sounds / ታዋቂ ድምፆች
+  internet - Internet sounds ins: / የኢንተርኔት ድምፆች
   language - English / አማርኛ
   help - Help / እገዛ
   cancel - Cancel / ሰርዝ

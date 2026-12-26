@@ -314,3 +314,132 @@ class PublicSoundsTests(unittest.TestCase):
         self.assertIn("public", bot.t("en", "saved", bot="Voice_Funbot",
                                       title="x"))
         self.assertIn("public", bot.t("en", "help", bot="Voice_Funbot"))
+
+
+SAMPLE_MYINSTANTS_HTML = """
+<div class="instant">
+  <div class="small-button" onclick="play('/media/sounds/bruh.mp3', '#fff')"></div>
+  <div class="instant-link link-secondary"><a href="/en/instant/bruh-123/">Bruh Sound</a></div>
+</div>
+<div class="instant">
+  <div class="small-button" onclick="play('/media/sounds/vine-boom.mp3')"></div>
+  <div class="instant-link"><a href="/en/instant/vine-boom-456/">Vine &amp; Boom</a></div>
+</div>
+<div class="instant">
+  <div class="small-button" onclick="play('/media/sounds/bruh.mp3')"></div>
+  <div class="instant-link"><a href="/en/instant/bruh-dupe/">Dupe</a></div>
+</div>
+"""
+
+
+class InternetSearchTests(unittest.TestCase):
+    """ins:/web: internet search (myinstants), HTTP mocked — no network."""
+
+    def setUp(self):
+        bot._internet_cache.clear()
+        self._orig_fetch = bot._fetch_myinstants_html
+
+    def tearDown(self):
+        bot._fetch_myinstants_html = self._orig_fetch
+        bot._internet_cache.clear()
+
+    def test_parse_prefix(self):
+        self.assertEqual(bot.parse_internet_query("ins: laugh"), "laugh")
+        self.assertEqual(bot.parse_internet_query("INS:bruh"), "bruh")
+        self.assertEqual(bot.parse_internet_query("web: vine boom"), "vine boom")
+        self.assertEqual(bot.parse_internet_query("ins:"), "")
+        self.assertIsNone(bot.parse_internet_query("laugh"))
+        self.assertIsNone(bot.parse_internet_query("inside joke"))
+
+    def test_parse_html_titles_urls_dedupe(self):
+        rows = bot.parse_myinstants_html(SAMPLE_MYINSTANTS_HTML)
+        self.assertEqual([r["title"] for r in rows],
+                         ["Bruh Sound", "Vine & Boom"])
+        self.assertEqual(rows[0]["url"],
+                         "https://www.myinstants.com/media/sounds/bruh.mp3")
+        self.assertTrue(all(r["url"].endswith(".mp3") for r in rows))
+
+    def test_parse_html_filename_fallback_and_junk(self):
+        rows = bot.parse_myinstants_html(
+            "play('/media/sounds/air-horn.mp3') play('https://evil.example/x.mp3')")
+        self.assertEqual(rows, [{"title": "Air Horn", "url":
+            "https://www.myinstants.com/media/sounds/air-horn.mp3"}])
+        self.assertEqual(bot.parse_myinstants_html("<html>none</html>"), [])
+
+    def test_search_mocked_http_and_cache(self):
+        calls = []
+        def fake_fetch(q):
+            calls.append(q)
+            return SAMPLE_MYINSTANTS_HTML
+        bot._fetch_myinstants_html = fake_fetch
+        rows = asyncio.run(bot.search_myinstants("Bruh"))
+        self.assertEqual(len(rows), 2)
+        rows2 = asyncio.run(bot.search_myinstants("bruh"))
+        self.assertEqual(rows, rows2)
+        self.assertEqual(calls, ["bruh"])  # second hit served from cache
+
+    def _inline(self, query_text, uid=2002):
+        sent = {}
+        class FakeInlineQuery:
+            from_user = SimpleNamespace(id=uid, username="b",
+                                        first_name="B", language_code="en")
+            query = query_text
+            async def answer(self, results, **kw):
+                sent["results"] = results
+                sent["kw"] = kw
+        asyncio.run(bot._inline_search(FakeInlineQuery()))
+        return sent
+
+    def test_inline_ins_returns_audio_urls(self):
+        bot._fetch_myinstants_html = lambda q: SAMPLE_MYINSTANTS_HTML
+        sent = self._inline("ins: bruh")
+        self.assertEqual(len(sent["results"]), 2)
+        first = sent["results"][0]
+        self.assertEqual(first.audio_url,
+                         "https://www.myinstants.com/media/sounds/bruh.mp3")
+        self.assertEqual(first.title, "Bruh Sound")
+        # web: alias works too
+        sent = self._inline("web: bruh")
+        self.assertEqual(len(sent["results"]), 2)
+
+    def test_inline_ins_empty_and_no_results_and_failure_graceful(self):
+        bot._fetch_myinstants_html = lambda q: SAMPLE_MYINSTANTS_HTML
+        sent = self._inline("ins:")
+        self.assertIn("ins:", sent["results"][0].title)
+        bot._fetch_myinstants_html = lambda q: "<html>no results</html>"
+        sent = self._inline("ins: zzzzz")
+        self.assertIn("No internet sounds", sent["results"][0].title)
+        def boom(q):
+            raise OSError("network down")
+        bot._fetch_myinstants_html = boom
+        sent = self._inline("ins: laugh")
+        self.assertIn("failed", sent["results"][0].title.lower())
+
+    def test_internet_command_help_and_search(self):
+        bot._fetch_myinstants_html = lambda q: SAMPLE_MYINSTANTS_HTML
+        sent = {"audios": []}
+        class FakeMessage:
+            from_user = SimpleNamespace(id=2003, username="c",
+                                        first_name="C", language_code="en")
+            async def answer(self, text, **kw):
+                sent["text"] = text
+                sent["kb"] = kw.get("reply_markup")
+            async def answer_audio(self, url, **kw):
+                sent["audios"].append((url, kw.get("title")))
+        asyncio.run(bot.internet_cmd(FakeMessage()))
+        self.assertIn("ins:", sent["text"])
+        self.assertIn("myinstants.com", sent["text"])
+        texts = [b.text for row in sent["kb"].keyboard for b in row]
+        self.assertIn("🌍 Internet sounds", texts)
+        cmd = SimpleNamespace(args="bruh")
+        asyncio.run(bot.internet_cmd(FakeMessage(), cmd))
+        self.assertEqual(len(sent["audios"]), 2)
+        self.assertTrue(sent["audios"][0][0].endswith("/bruh.mp3"))
+
+    def test_help_text_en_am_mentions_internet(self):
+        for lang in ("en", "am"):
+            self.assertIn("ins:", bot.t(lang, "help", bot="Voice_Funbot"))
+            self.assertIn("ins:", bot.t(lang, "internet_help",
+                                        bot="Voice_Funbot"))
+            self.assertIn("myinstants.com",
+                          bot.t(lang, "internet_help", bot="Voice_Funbot"))
