@@ -13,7 +13,11 @@ only — no media files on disk).
 - **Inline mode search** — `@YourBotName <word>` in any chat; empty search
   shows popular sounds. Every word must match the title or tags.
 - **Add sound flow** — `/add` or ➕ button → title → tags → voice/audio/video
-  (max **20 MB**, max **60 seconds**).
+  (max **20 MB**, max **60 seconds**). Media can also be sent first: caption
+  becomes the title, or the bot asks title/tags after. **Videos, video notes
+  and video files are converted to MP3 audio with ffmpeg** before saving
+  (like @comsobot), so inline always sends audio/voice. If conversion fails
+  (no audio track / ffmpeg missing) nothing is saved and the user is told.
 - **My sounds** — `/mysounds`, tap ▶️ to play, 🗑️ to delete (own sounds only).
 - **Popular** — `/popular`, ranked by how many times a sound was sent inline.
 - **Help** — `/help`. **Language** — `/language` switches English ⇄ አማርኛ.
@@ -85,8 +89,12 @@ to `bot.py`; back that file up to keep the library.
 
 ## 4. Admin setup (button dashboard, all subscribers & stats)
 
-1. Get your numeric Telegram ID: chat with **@userinfobot**, it replies with
-   your ID (a number like `123456789`).
+1. Get your numeric Telegram ID: send **`/myid`** to this bot (or chat with
+   **@userinfobot**). ⚠️ It must be **your user ID** — the bot's own ID is
+   not a person, is ignored as admin, and is a common copy-paste mistake.
+   `/admin` denied replies show your ID. Optional: set `ADMIN_CLAIM_CODE`
+   (long secret) in hosting variables, then send `/claimadmin <secret>`
+   once; disabled when unset, so random users cannot claim admin.
 2. Put admin IDs in `.env` as `ADMIN_IDS=123456789` (several admins:
    comma-separated, e.g. `ADMIN_IDS=123456789,987654321`) **and/or** in
    `admin_ids.txt` next to `bot.py` (one `ADMIN_IDS=id1,id2` line, or bare
@@ -144,4 +152,9 @@ automatically (the `language_code` column is added on startup).
 - This is an original clone of the *idea* of @comsobot — your own name,
   sounds and users. Don't copy their branding or sound library.
 - Inline results use cached `file_id`s, so sending is instant and free.
-- Video notes (round videos) are not accepted; send them as normal video.
+- Video notes (round videos), animations and video/audio documents are
+  accepted; videos are converted to MP3 audio (ffmpeg required — on
+  Railway/Nixpacks `nixpacks.toml` installs it).
+- **Railway persistence:** the container filesystem is ephemeral. Attach a
+  Volume (mount e.g. `/data`) and set `DB_PATH=/data/sounds.db`, otherwise
+  sounds/users/claimed admins are wiped on every redeploy.

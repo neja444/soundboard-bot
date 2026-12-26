@@ -1,0 +1,3 @@
+# Railway/Nixpacks: ffmpeg is required to convert uploaded videos to audio.
+[phases.setup]
+aptPkgs = ["ffmpeg"]

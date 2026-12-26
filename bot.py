@@ -4,7 +4,10 @@ Dallol Soundboard Bot — a Telegram soundboard bot like @comsobot.
 
 Features
 - Inline mode: type @YourBotName <search> in ANY chat to send a sound.
-- Add sound flow: title -> tags -> voice / audio / video (<=20 MB, <=60 s).
+- Add sound flow: title -> tags -> voice / audio / video (<=20 MB, <=60 s),
+  OR send media first (caption = title). Videos / video notes / video files
+  are converted to MP3 audio with ffmpeg before saving, like @comsobot, so
+  inline search always sends audio/voice, never the original video.
 - SQLite storage of Telegram file_id (no media files stored on disk).
 - My sounds, delete, popular sounds, help.
 - Admin dashboard (/admin): inline-button panel — Stats, Users, Sounds, Top,
@@ -16,11 +19,14 @@ Features
 Setup: see README.md. Token goes in .env only — never in chat / code.
 """
 import asyncio
+import hmac
 import html
 import logging
 import os
 import re
+import shutil
 import sqlite3
+import tempfile
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -34,6 +40,7 @@ from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.types import (
     CallbackQuery,
     ChosenInlineResult,
+    FSInputFile,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
     InlineQuery,
@@ -76,7 +83,13 @@ def _load_admin_ids() -> set:
 
 
 ADMIN_IDS = _load_admin_ids()
-DB_PATH = Path(__file__).with_name(os.getenv("DB_PATH", "sounds.db"))
+# Optional owner-claim secret. If set (>=8 chars) in the hosting variables,
+# the owner can send /claimadmin <code> once to become admin. Disabled when
+# unset, so random users can never claim admin. Never hard-code a real code.
+ADMIN_CLAIM_CODE = os.getenv("ADMIN_CLAIM_CODE", "").strip()
+BOT_ID = None  # filled at startup; the bot's own ID is never an admin
+_db_env = os.getenv("DB_PATH", "sounds.db")
+DB_PATH = Path(_db_env) if os.path.isabs(_db_env) else Path(__file__).with_name(_db_env)
 MAX_BYTES = 20 * 1024 * 1024      # 20 MB, same spirit as @comsobot
 MAX_SECONDS = 60                  # 60 seconds
 INLINE_LIMIT = 30
@@ -93,7 +106,9 @@ TEXT = {
         "help_btn": "❓ Help", "lang_btn": "🌐 አማርኛ",
         "ask_title": "✏️ Send the <b>title</b> of your sound (e.g. <i>funny laugh</i>).\nSend /cancel to stop.",
         "ask_tags": "🏷️ Now send <b>tags</b> separated by commas (e.g. <i>laugh, funny, meme</i>).\nOr send <code>-</code> for no tags.",
-        "ask_media": "🎙️ Now send the <b>voice, audio or video</b> (max 20 MB, max 60 seconds).",
+        "ask_media": "🎙️ Now send the <b>voice, audio or video</b> (max 20 MB, max 60 seconds). Videos are converted to audio.",
+        "converting": "⏳ Converting video to audio…",
+        "convert_failed": "⚠️ Could not convert that video to audio (no audio track, or converter unavailable). Send a voice/audio file, or another video. Nothing was saved.",
         "saved": "✅ Saved! In any chat type:\n<code>@{bot} {title}</code>",
         "cancelled": "❌ Cancelled.",
         "too_big": "⚠️ Too big. Max 20 MB and 60 seconds. Send a smaller one, or /cancel.",
@@ -107,7 +122,8 @@ TEXT = {
         "no_popular": "No sounds yet. Be the first — tap ➕ Add sound!",
         "lang_set": "Language: English 🇬🇧",
         "banned": "🚫 You are banned from using this bot.",
-        "not_admin": "⛔ Admin only.",
+        "not_admin": "⛔ Admin only.\nYour Telegram ID is <code>{uid}</code>.\nSend /myid to see it. The owner must put this ID in ADMIN_IDS (Railway variables) and redeploy.",
+        "myid": "🆔 Your Telegram ID: <code>{uid}</code>\nUsername: {username}\nAdmin: {admin}",
         "admin_help": (
             "\n\n👑 <b>Admin</b>\n/admin — button dashboard (Stats, Users, Sounds, "
             "Top, Recent, Broadcast, Ban/Unban)\n"
@@ -123,8 +139,8 @@ TEXT = {
             "3️⃣ Empty search shows popular sounds.\n\n"
             "<b>Commands</b>\n"
             "/add — add a new sound\n/mysounds — your sounds (play / delete)\n"
-            "/popular — most used sounds\n/language — አማርኛ / English\n/cancel — stop adding\n\n"
-            "Limits: voice/audio/video, max 20 MB, max 60 seconds."
+            "/popular — most used sounds\n/myid — show my Telegram ID\n/language — አማርኛ / English\n/cancel — stop adding\n\n"
+            "Limits: voice/audio/video, max 20 MB, max 60 seconds. Videos are converted to audio. You can also send the media first with a caption — the caption becomes the title."
         ),
     },
     "am": {
@@ -133,7 +149,9 @@ TEXT = {
         "help_btn": "❓ እገዛ", "lang_btn": "🌐 English",
         "ask_title": "✏️ የድምፁን <b>ርዕስ</b> ላክ (ለምሳሌ <i>አስቂኝ ሳቅ</i>)።\nለማቆም /cancel ላክ።",
         "ask_tags": "🏷️ አሁን <b>መለያዎችን</b> በኮማ ለይተህ ላክ (ለምሳሌ <i>ሳቅ, አስቂኝ, ሚም</i>)።\nመለያ ከሌለ <code>-</code> ላክ።",
-        "ask_media": "🎙️ አሁን <b>የድምፅ፣ ኦዲዮ ወይም ቪዲዮ</b> ፋይሉን ላክ (ከፍተኛ 20 MB፣ 60 ሰከንድ)።",
+        "ask_media": "🎙️ አሁን <b>የድምፅ፣ ኦዲዮ ወይም ቪዲዮ</b> ፋይሉን ላክ (ከፍተኛ 20 MB፣ 60 ሰከንድ)። ቪዲዮ ወደ ድምፅ ይቀየራል።",
+        "converting": "⏳ ቪዲዮውን ወደ ድምፅ እየቀየርኩ ነው…",
+        "convert_failed": "⚠️ ቪዲዮውን ወደ ድምፅ መቀየር አልተቻለም። የድምፅ/ኦዲዮ ፋይል ወይም ሌላ ቪዲዮ ላክ። ምንም አልተቀመጠም።",
         "saved": "✅ ተቀምጧል! በማንኛውም ቻት ውስጥ ጽፍ፦\n<code>@{bot} {title}</code>",
         "cancelled": "❌ ተሰርዟል።",
         "too_big": "⚠️ በጣም ትልቅ ነው። ከፍተኛ 20 MB እና 60 ሰከንድ። ትንሽ ላክ ወይም /cancel።",
@@ -147,7 +165,8 @@ TEXT = {
         "no_popular": "እስካሁን ድምፅ የለም። አንተ ቀዳሚ ሁን — ➕ ድምፅ ጨምር ንካ!",
         "lang_set": "ቋንቋ፦ አማርኛ 🇪🇹",
         "banned": "🚫 ከዚህ ቦት ተከልክለሃል።",
-        "not_admin": "⛔ ለአስተዳዳሪ ብቻ።",
+        "not_admin": "⛔ ለአስተዳዳሪ ብቻ።\nየቴሌግራም IDህ <code>{uid}</code> ነው።\n/myid ላክ። ባለቤቱ ይህን ID በ ADMIN_IDS ውስጥ አስገብቶ እንደገና መላክ አለበት።",
+        "myid": "🆔 የቴሌግራም IDህ፦ <code>{uid}</code>\nየተጠቃሚ ስም፦ {username}\nአስተዳዳሪ፦ {admin}",
         "admin_help": (
             "\n\n👑 <b>አስተዳዳሪ</b>\n/admin — የቁልፍ ዳሽቦርድ (Stats, Users, Sounds, "
             "Top, Recent, Broadcast, Ban/Unban)\n"
@@ -163,7 +182,7 @@ TEXT = {
             "3️⃣ ባዶ ፍለጋ ታዋቂ ድምፆችን ያሳያል።\n\n"
             "<b>ትዕዛዞች</b>\n"
             "/add — አዲስ ድምፅ ጨምር\n/mysounds — ድምፆችህ (አጫውት / ሰርዝ)\n"
-            "/popular — በጣም የተጠቀሙ ድምፆች\n/language — አማርኛ / English\n/cancel — መጨመር አቁም\n\n"
+            "/popular — በጣም የተጠቀሙ ድምፆች\n/myid — የቴሌግራም IDዬን አሳይ\n/language — አማርኛ / English\n/cancel — መጨመር አቁም\n\n"
             "ገደብ፦ ድምፅ/ኦዲዮ/ቪዲዮ፣ ከፍተኛ 20 MB፣ 60 ሰከንድ።"
         ),
     },
@@ -182,6 +201,7 @@ def db() -> sqlite3.Connection:
 
 
 def init_db() -> None:
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     with db() as c:
         c.executescript(
             """
@@ -208,6 +228,10 @@ def init_db() -> None:
             CREATE INDEX IF NOT EXISTS idx_sounds_title ON sounds(title);
             CREATE INDEX IF NOT EXISTS idx_sounds_owner ON sounds(owner_id);
             CREATE INDEX IF NOT EXISTS idx_sounds_uses ON sounds(uses DESC);
+            CREATE TABLE IF NOT EXISTS claimed_admins(
+                user_id INTEGER PRIMARY KEY,
+                claimed_at INTEGER NOT NULL
+            );
             """
         )
         # Migrate databases created by the first version (users: user_id, lang only).
@@ -238,7 +262,45 @@ def set_lang(user_id: int, lang: str) -> None:
 
 
 def is_admin(user_id: int) -> bool:
-    return user_id in ADMIN_IDS
+    # The bot's own ID (a common copy-paste mistake in ADMIN_IDS) is not a
+    # person and must never count as admin.
+    if BOT_ID is not None and int(user_id) == int(BOT_ID):
+        return False
+    if user_id in ADMIN_IDS:
+        return True
+    try:
+        with db() as c:
+            row = c.execute(
+                "SELECT 1 FROM claimed_admins WHERE user_id=?", (user_id,)
+            ).fetchone()
+        return row is not None
+    except sqlite3.Error:
+        return False
+
+
+def claim_admin(user_id: int, code: str) -> bool:
+    """Owner claim: only with the ADMIN_CLAIM_CODE hosting secret (>=8 chars).
+
+    Disabled entirely when the secret is unset/short, so a random user who
+    finds the bot cannot claim admin. Constant-time comparison.
+    """
+    if len(ADMIN_CLAIM_CODE) < 8 or not code:
+        return False
+    if BOT_ID is not None and int(user_id) == int(BOT_ID):
+        return False
+    if not hmac.compare_digest(code.strip(), ADMIN_CLAIM_CODE):
+        return False
+    init_db()
+    with db() as c:
+        c.execute(
+            "INSERT OR IGNORE INTO claimed_admins(user_id,claimed_at) VALUES(?,?)",
+            (user_id, int(time.time())),
+        )
+    return True
+
+
+def not_admin_text(user_id: int) -> str:
+    return t(get_lang(user_id), "not_admin", uid=user_id)
 
 
 def track_user(user) -> None:
@@ -306,8 +368,10 @@ def search_sounds(query: str, limit: int = INLINE_LIMIT):
         words = [w for w in q.replace(",", " ").split() if w]
         clauses, params = [], []
         for w in words:
-            clauses.append("(LOWER(title) LIKE ? OR LOWER(tags) LIKE ?)")
-            params += [f"%{w}%", f"%{w}%"]
+            clauses.append(
+                "(LOWER(title) LIKE ? ESCAPE '\\' OR LOWER(tags) LIKE ? ESCAPE '\\')")
+            esc = w.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            params += [f"%{esc}%", f"%{esc}%"]
         return c.execute(
             f"SELECT * FROM sounds WHERE {' AND '.join(clauses)} "
             "ORDER BY uses DESC, id DESC LIMIT ?",
@@ -343,6 +407,123 @@ router = Router()
 BOT_USERNAME = "YourBot"  # filled in at startup from get_me()
 
 
+# ---------------------------------------------------------------- media
+def extract_media(message):
+    """Return (media_obj, kind) where kind is voice/audio/video, or (None, None).
+
+    Covers what Telegram actually sends: voice, audio, video, round video
+    notes, animations (GIF/MP4), and files sent as documents with a
+    video/* or audio/* mime type. The old flow missed video_note/document,
+    so those uploads silently did nothing.
+    """
+    if getattr(message, "voice", None):
+        return message.voice, "voice"
+    if getattr(message, "audio", None):
+        return message.audio, "audio"
+    if getattr(message, "video", None):
+        return message.video, "video"
+    if getattr(message, "video_note", None):
+        return message.video_note, "video"
+    if getattr(message, "animation", None):
+        return message.animation, "video"
+    doc = getattr(message, "document", None)
+    if doc is not None:
+        mime = (getattr(doc, "mime_type", "") or "").lower()
+        name = (getattr(doc, "file_name", "") or "").lower()
+        if mime.startswith("video/") or name.endswith(
+                (".mp4", ".mov", ".mkv", ".webm", ".avi", ".3gp")):
+            return doc, "video"
+        if mime.startswith("audio/") or name.endswith(
+                (".mp3", ".ogg", ".oga", ".m4a", ".wav", ".flac", ".opus")):
+            return doc, "audio"
+    return None, None
+
+
+def media_too_big(media) -> bool:
+    return ((getattr(media, "file_size", 0) or 0) > MAX_BYTES
+            or (getattr(media, "duration", 0) or 0) > MAX_SECONDS)
+
+
+async def convert_video_to_mp3(src: Path, dst: Path) -> bool:
+    """Extract audio from a video file to MP3 with ffmpeg. False on failure
+    (ffmpeg missing, no audio track, corrupt file)."""
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        log.error("ffmpeg not found; cannot convert video to audio")
+        return False
+    proc = await asyncio.create_subprocess_exec(
+        ffmpeg, "-y", "-i", str(src), "-vn",
+        "-codec:a", "libmp3lame", "-q:a", "4", str(dst),
+        stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE,
+    )
+    try:
+        _out, err = await asyncio.wait_for(proc.communicate(), timeout=120)
+    except asyncio.TimeoutError:
+        proc.kill()
+        log.error("ffmpeg conversion timed out")
+        return False
+    ok = proc.returncode == 0 and dst.exists() and dst.stat().st_size > 0
+    if not ok:
+        log.error("ffmpeg failed rc=%s: %s", proc.returncode,
+                  (err or b"")[-500:].decode("utf-8", "replace"))
+    return ok
+
+
+async def save_media_sound(message: Message, title: str, tags: str,
+                           media, kind: str) -> bool:
+    """Save a sound; videos are converted to MP3 audio first (like @comsobot).
+
+    Returns True when saved. On conversion failure nothing is saved and the
+    user gets a clear error; the caller keeps the add-flow state for a retry.
+    """
+    lang = get_lang(message.from_user.id)
+    if kind != "video":
+        add_sound(message.from_user.id, title, tags, media.file_id, kind)
+        return True
+    status = await message.answer(t(lang, "converting"))
+    try:
+        with tempfile.TemporaryDirectory() as td:
+            src = Path(td) / "input_video"
+            dst = Path(td) / "sound.mp3"
+            await message.bot.download(media.file_id, destination=src)
+            if not await convert_video_to_mp3(src, dst):
+                await status.edit_text(t(lang, "convert_failed"))
+                return False
+            # Upload the MP3 once to obtain a Telegram file_id we can store
+            # and reuse inline forever.
+            sent = await message.answer_audio(
+                FSInputFile(dst, filename=f"{title[:40] or 'sound'}.mp3"),
+                title=title[:64], caption=f"🔊 {title}")
+            file_id = sent.audio.file_id if sent.audio else None
+            if not file_id:
+                await status.edit_text(t(lang, "convert_failed"))
+                return False
+            add_sound(message.from_user.id, title, tags, file_id, "audio")
+    except Exception:  # download/upload errors: clear message, save nothing
+        log.exception("video-to-audio conversion failed")
+        try:
+            await status.edit_text(t(lang, "convert_failed"))
+        except Exception:
+            pass
+        return False
+    try:
+        await status.delete()
+    except Exception:
+        pass
+    return True
+
+
+async def finish_add(message: Message, state: FSMContext,
+                     title: str, tags: str, media, kind: str) -> None:
+    lang = get_lang(message.from_user.id)
+    if await save_media_sound(message, title, tags, media, kind):
+        await state.clear()
+        await message.answer(
+            t(lang, "saved", bot=BOT_USERNAME, title=html.escape(title)),
+            reply_markup=main_keyboard(lang), parse_mode="HTML",
+        )
+
+
 # ---------------------------------------------------------------- commands
 @router.message(CommandStart())
 async def start(message: Message):
@@ -365,6 +546,38 @@ async def help_cmd(message: Message):
     if is_admin(message.from_user.id):
         text += t(lang, "admin_help")
     await message.answer(text, parse_mode="HTML")
+
+
+@router.message(Command("myid", "id"))
+async def myid_cmd(message: Message):
+    track_user(message.from_user)
+    uid = message.from_user.id
+    uname = (f"@{message.from_user.username}"
+             if message.from_user.username else "—")
+    await message.answer(
+        t(get_lang(uid), "myid", uid=uid, username=uname,
+          admin="✅ yes" if is_admin(uid) else "❌ no"),
+        parse_mode="HTML")
+
+
+@router.message(Command("claimadmin"))
+async def claimadmin_cmd(message: Message, command: CommandObject):
+    track_user(message.from_user)
+    uid = message.from_user.id
+    if is_admin(uid):
+        await message.answer("👑 You are already admin. Send /admin.")
+        return
+    if claim_admin(uid, (command.args or "").strip()):
+        await message.answer(
+            "👑 Admin claimed. Send /admin.\n"
+            f"For permanence also put <code>{uid}</code> in ADMIN_IDS "
+            "in the hosting variables.", parse_mode="HTML")
+    else:
+        await message.answer(
+            "⛔ Claim failed or disabled.\n"
+            f"Your Telegram ID is <code>{uid}</code>. The owner must put "
+            "this ID in ADMIN_IDS (Railway variables) and redeploy, or set "
+            "ADMIN_CLAIM_CODE there and give you the code.", parse_mode="HTML")
 
 
 @router.message(Command("language"))
@@ -395,7 +608,7 @@ async def add_start(message: Message, state: FSMContext):
     await message.answer(t(lang, "ask_title"), parse_mode="HTML")
 
 
-@router.message(AddSound.title, F.text)
+@router.message(AddSound.title, F.text & ~F.text.startswith("/"))
 async def add_title(message: Message, state: FSMContext):
     lang = get_lang(message.from_user.id)
     title = message.text.strip()
@@ -407,7 +620,7 @@ async def add_title(message: Message, state: FSMContext):
     await message.answer(t(lang, "ask_tags"), parse_mode="HTML")
 
 
-@router.message(AddSound.tags, F.text)
+@router.message(AddSound.tags, F.text & ~F.text.startswith("/"))
 async def add_tags(message: Message, state: FSMContext):
     lang = get_lang(message.from_user.id)
     raw = message.text.strip()
@@ -415,38 +628,61 @@ async def add_tags(message: Message, state: FSMContext):
         x.strip().lower() for x in raw.split(",") if x.strip()
     )[:200]
     await state.update_data(tags=tags)
+    data = await state.get_data()
+    # Media-first flow: the file was already sent, save it now.
+    if data.get("pending_file_id"):
+        media = type("M", (), {"file_id": data["pending_file_id"],
+                               "file_size": data.get("pending_size", 0),
+                               "duration": data.get("pending_duration", 0)})()
+        await finish_add(message, state, data["title"], tags,
+                         media, data["pending_kind"])
+        return
     await state.set_state(AddSound.media)
     await message.answer(t(lang, "ask_media"), parse_mode="HTML")
 
 
-@router.message(AddSound.media)
+@router.message(
+    StateFilter(None, AddSound.title, AddSound.tags, AddSound.media),
+    F.voice | F.audio | F.video | F.video_note | F.animation | F.document,
+)
 async def add_media(message: Message, state: FSMContext):
+    """Accept media at any add step, or with no flow started at all.
+
+    - Caption on the media = title, saved immediately (tags empty).
+    - In the media step: title/tags already collected, save now.
+    - Otherwise (media first, no caption): remember the file, ask title,
+      then tags, then save. The old flow silently ignored media sent
+      outside the exact title->tags->media order.
+    Broadcast/admin flows have their own states and never reach here.
+    """
     track_user(message.from_user)
     lang = get_lang(message.from_user.id)
     if is_banned(message.from_user.id):
         await state.clear()
         await message.answer(t(lang, "banned"))
         return
-    media, ftype = None, None
-    if message.voice:
-        media, ftype = message.voice, "voice"
-    elif message.audio:
-        media, ftype = message.audio, "audio"
-    elif message.video:
-        media, ftype = message.video, "video"
+    media, kind = extract_media(message)
     if media is None:
-        await message.answer(t(lang, "bad_media"))
+        # Only complain inside the add flow; ignore random documents.
+        if await state.get_state() is not None:
+            await message.answer(t(lang, "bad_media"))
         return
-    if (media.file_size or 0) > MAX_BYTES or (getattr(media, "duration", 0) or 0) > MAX_SECONDS:
+    if media_too_big(media):
         await message.answer(t(lang, "too_big"))
         return
     data = await state.get_data()
-    add_sound(message.from_user.id, data["title"], data.get("tags", ""), media.file_id, ftype)
-    await state.clear()
-    await message.answer(
-        t(lang, "saved", bot=BOT_USERNAME, title=data["title"]),
-        reply_markup=main_keyboard(lang), parse_mode="HTML",
-    )
+    caption = (message.caption or "").strip()
+    title = data.get("title") or (caption[:64] if caption else None)
+    if title:
+        await finish_add(message, state, title, data.get("tags", ""),
+                         media, kind)
+        return
+    await state.update_data(
+        pending_file_id=media.file_id, pending_kind=kind,
+        pending_size=getattr(media, "file_size", 0) or 0,
+        pending_duration=getattr(media, "duration", 0) or 0)
+    await state.set_state(AddSound.title)
+    await message.answer(t(lang, "ask_title"), parse_mode="HTML")
 
 
 async def send_sound(message: Message, row) -> None:
@@ -541,7 +777,7 @@ async def require_admin(message: Message) -> bool:
     track_user(message.from_user)
     if is_admin(message.from_user.id):
         return True
-    await message.answer(t(get_lang(message.from_user.id), "not_admin"))
+    await message.answer(not_admin_text(message.from_user.id), parse_mode="HTML")
     return False
 
 
@@ -1066,7 +1302,7 @@ async def all_sounds(message: Message):
 @router.callback_query(F.data.startswith("adel:"))
 async def admin_del_cb(cb: CallbackQuery):
     if not is_admin(cb.from_user.id):
-        await cb.answer(t(get_lang(cb.from_user.id), "not_admin"), show_alert=True)
+        await cb.answer(f"⛔ Admin only. Your ID: {cb.from_user.id} — send /myid", show_alert=True)
         return
     parts = cb.data.split(":")
     sid = int(parts[1])
@@ -1099,7 +1335,7 @@ async def del_sound_cmd(message: Message, command: CommandObject):
 @router.callback_query(F.data.startswith("adm:"))
 async def admin_cb(cb: CallbackQuery, state: FSMContext):
     if not is_admin(cb.from_user.id):
-        await cb.answer(t(get_lang(cb.from_user.id), "not_admin"), show_alert=True)
+        await cb.answer(f"⛔ Admin only. Your ID: {cb.from_user.id} — send /myid", show_alert=True)
         return
     track_user(cb.from_user)
     parts = cb.data.split(":")
@@ -1199,7 +1435,7 @@ async def admin_cb(cb: CallbackQuery, state: FSMContext):
 async def broadcast_message_in(message: Message, state: FSMContext):
     if not is_admin(message.from_user.id):
         await state.clear()
-        await message.answer(t(get_lang(message.from_user.id), "not_admin"))
+        await message.answer(not_admin_text(message.from_user.id), parse_mode="HTML")
         return
     if message.text:
         await state.update_data(bc_text=message.text, bc_copy=None)
@@ -1224,7 +1460,7 @@ async def broadcast_message_in(message: Message, state: FSMContext):
 async def ban_id_in(message: Message, state: FSMContext):
     if not is_admin(message.from_user.id):
         await state.clear()
-        await message.answer(t(get_lang(message.from_user.id), "not_admin"))
+        await message.answer(not_admin_text(message.from_user.id), parse_mode="HTML")
         return
     raw = message.text.strip()
     if not raw.lstrip("-").isdigit():
@@ -1263,7 +1499,9 @@ async def inline_search(query: InlineQuery):
                 id=rid, video_file_id=r["file_id"], title=r["title"],
                 caption=f"🔊 {r['title']}",
             ))
-    await query.answer(results, cache_time=5, is_personal=False)
+    await query.answer(results, cache_time=0, is_personal=True,
+                       switch_pm_text="➕ Add a sound",
+                       switch_pm_parameter="add")
 
 
 @router.chosen_inline_result()
@@ -1279,13 +1517,18 @@ async def chosen(result: ChosenInlineResult):
 
 # ---------------------------------------------------------------- main
 async def main() -> None:
-    global BOT_USERNAME
+    global BOT_USERNAME, BOT_ID
     if not TOKEN:
         raise SystemExit("BOT_TOKEN missing. Copy .env.example to .env and put the token there.")
     init_db()
     bot = Bot(TOKEN)
     me = await bot.get_me()
     BOT_USERNAME = me.username
+    BOT_ID = me.id
+    if BOT_ID in ADMIN_IDS:
+        log.warning("ADMIN_IDS contains the bot's own ID %s — that is not a "
+                    "person and is ignored. Put the owner's user ID (send "
+                    "/myid to the bot) in ADMIN_IDS instead.", BOT_ID)
     log.info("Starting @%s (admins: %s)", BOT_USERNAME,
              ", ".join(map(str, sorted(ADMIN_IDS)))
              or "none — set ADMIN_IDS in .env or admin_ids.txt")
