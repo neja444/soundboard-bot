@@ -260,7 +260,8 @@ class FlowFixTests(unittest.TestCase):
                 sent["kb"] = kw.get("reply_markup")
 
         asyncio.run(bot.fallback(FakeMessage(), FakeState()))
-        self.assertIn("Soundboard", sent["text"])
+        self.assertIn("Welcome to", sent["text"])
+        self.assertIn("Voice Fun", sent["text"])
         texts = [b.text for row in sent["kb"].keyboard for b in row]
         self.assertIn("🛠 Admin", texts)  # Neja sees admin button
 
@@ -696,3 +697,22 @@ class LanguageTests(unittest.TestCase):
         self.assertIn(bot.TEXT["om"]["add"], bot.button_texts("add"))
         self.assertIn(bot.TEXT["zh"]["lang_btn"],
                       bot.button_texts("lang_btn"))
+
+    def test_welcome_text_all_languages(self):
+        # /start welcome in every language: friendly Voice Fun greeting,
+        # inline example, and a guide naming the real buttons below.
+        for code in bot.LANGUAGE_CODES:
+            welcome = bot.t(code, "welcome", bot="Voice_Funbot")
+            self.assertIn("👋", welcome, code)
+            self.assertIn("Voice Fun", welcome, code)
+            self.assertIn("@Voice_Funbot laugh", welcome, code)
+            self.assertIn("👇", welcome, code)
+            for key in ("add", "mine", "popular", "internet_btn",
+                        "help_btn", "lang_btn"):
+                self.assertIn(bot.TEXT[code][key], welcome,
+                              f"{code}:{key} in welcome")
+            self.assertLess(len(welcome), 1000, code)  # stays concise
+        en = bot.t("en", "welcome", bot="Voice_Funbot")
+        for phrase in ("Welcome to", "every chat", "Internet sounds",
+                       "automatically", "video → audio", "public"):
+            self.assertIn(phrase, en)

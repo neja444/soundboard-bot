@@ -26,6 +26,10 @@ only — no media files on disk).
 - **My sounds** — `/mysounds`, tap ▶️ to play, 🗑️ to delete (own sounds only).
 - **Popular** — `/popular`, ranked by how many times a sound was sent inline.
 - **Internet search** — like @comsobot: plain `@Voice_Funbot laugh` already includes internet results after local sounds; `@Voice_Funbot ins: laugh` (alias `web:`) is internet-only, searching **myinstants.com** public sounds and sending the MP3 by URL. `/internet` (🌍 Internet sounds button) explains it; `/internet bruh` sends matches in DM. Internet sounds are streamed from myinstants.com, never downloaded/hosted/saved by this bot. Search uses the public page `https://www.myinstants.com/en/search/?name=<query>` with an 8s timeout (`MYINSTANTS_TIMEOUT`), a bot User-Agent, and a 10-minute in-memory cache. Failures show a graceful retry message inline.
+- **Welcome** — `/start` greets the user in their language (all 17):
+  what Voice Fun does, inline use (`@Voice_Funbot laugh` in any chat),
+  automatic internet sounds, adding voice/audio/video (video → audio),
+  all sounds public, and a guide to the buttons below.
 - **Help** — `/help`. **Language** — `/language` (or 🌐 button) opens a
   flag picker with **17 UI languages**: top-10 world languages
   🇬🇧 English, 🇨🇳 中文, 🇮🇳 हिन्दी, 🇪🇸 Español, 🇫🇷 Français, 🇸🇦 العربية,

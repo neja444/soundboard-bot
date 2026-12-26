@@ -153,7 +153,7 @@ log = logging.getLogger("soundboard")
 # ---------------------------------------------------------------- i18n
 TEXT = {
     "en": {
-        "welcome": "🔊 <b>Soundboard Bot</b>\n\nUse me in any chat: type <code>@{bot} laugh</code> and tap a sound.\n\n🌍 <b>All sounds are public</b> — everyone can find and send every sound.\n🌍 Internet sounds are included too — <code>@{bot} laugh</code> shows bot sounds + internet sounds. <code>ins: laugh</code> = internet only.\n➕ Add your own sound, then send it everywhere!",
+        "welcome": "👋 Welcome to <b>Voice Fun</b>! 🔊🎉\nYour soundboard in every chat — find funny meme sounds and send them anywhere.\n\n1️⃣ In any chat type <code>@{bot} laugh</code>, then tap a sound to send it.\n🌍 Internet sounds appear automatically too.\n➕ Add your own voice, audio or video (video → audio automatically).\n🌍 All sounds are public — everyone can find and use every sound.\n\n👇 Buttons below: ➕ Add sound · 🎧 My sounds · 🔥 Popular · 🌍 Internet sounds · ❓ Help · 🌐 Language",
         "add": "➕ Add sound", "mine": "🎧 My sounds", "popular": "🔥 Popular",
         "help_btn": "❓ Help", "lang_btn": "🌐 Language", "admin_btn": "🛠 Admin",
         "choose_language": "🌐 <b>Choose your language:</b>",
@@ -223,7 +223,7 @@ TEXT = {
         ),
     },
     "am": {
-        "welcome": "🔊 <b>የድምፅ ቦርድ ቦት</b>\n\nበማንኛውም ቻት ውስጥ ተጠቀምብኝ፦ <code>@{bot} ሳቅ</code> ብለህ ጽፈህ ድምፁን ንካ።\n\n🌍 <b>ሁሉም ድምፆች ለሁሉም ክፍት ናቸው</b> — ማንኛውም ሰው ሁሉንም ድምፅ ፈልጎ መላክ ይችላል።\n🌍 የኢንተርኔት ድምፆችም ይካተታሉ — <code>@{bot} laugh</code> የቦቱን + የኢንተርኔት ድምፆች ያሳያል። <code>ins: laugh</code> = ኢንተርኔት ብቻ።\n➕ የራስህን ድምፅ ጨምር፣ ከዚያ በየቦታው ላክ!",
+        "welcome": "👋 ወደ <b>Voice Fun</b> እንኳን ደህና መጣህ! 🔊🎉\nበማንኛውም ቻት ውስጥ የሚሠራ የድምፅ ቦርድህ — አስቂኝ የሜም ድምፆችን ፈልገህ በየቦታው ላክ።\n\n1️⃣ በማንኛውም ቻት <code>@{bot} laugh</code> ጽፈህ ድምፁን ንካ።\n🌍 የኢንተርኔት ድምፆችም በራስ-ሰር ይመጣሉ።\n➕ የራስህን ድምፅ፣ ኦዲዮ ወይም ቪዲዮ ጨምር (ቪዲዮ በራስ-ሰር ወደ ኦዲዮ ይቀየራል)።\n🌍 ሁሉም ድምፆች ለሁሉም ክፍት ናቸው — ማንኛውም ሰው ሁሉንም ድምፅ መጠቀም ይችላል።\n\n👇 ከታች ያሉ ቁልፎች፦ ➕ ድምፅ ጨምር · 🎧 ድምፆቼ · 🔥 ታዋቂ · 🌍 የኢንተርኔት ድምፆች · ❓ እገዛ · 🌐 ቋንቋ",
         "add": "➕ ድምፅ ጨምር", "mine": "🎧 ድምፆቼ", "popular": "🔥 ታዋቂ",
         "help_btn": "❓ እገዛ", "lang_btn": "🌐 ቋንቋ", "admin_btn": "🛠 Admin",
         "choose_language": "🌐 <b>ቋንቋህን ምረጥ፦</b>",
@@ -335,7 +335,7 @@ def normalize_lang(code) -> str:
 
 TEXT.update({
     "om": {
-        "welcome": "🔊 <b>Booti Sagalee</b>\n\nChaata kamiyyuu keessatti na fayyadami: <code>@{bot} kolfa</code> barreessiitii sagalee tuqi.\n\n🌍 <b>Sagaleewwan hundi ummataaf banaa dha</b> — namni kamiyyuu sagalee kamiyyuu argatee erguu danda'a.\n🌍 Sagaleewwan interneetiis ni jiraatu — <code>@{bot} laugh</code> sagalee booti + interneetii agarsiisa. <code>ins: laugh</code> = interneetii qofa.\n➕ Sagalee kee dabali, bakka hundatti ergi!",
+        "welcome": "👋 Baga gara <b>Voice Fun</b> dhuftan! 🔊🎉\nBooti sagalee chaata hunda keessatti — sagalee meme kolfaa barbaadii bakka hundatti ergi.\n\n1️⃣ Chaata kamiyyuu keessatti <code>@{bot} laugh</code> barreessi sagalee tuqi.\n🌍 Sagaleen interneetiis ofumaan ni dhufa.\n➕ Sagalee, audio ykn viidiyoo kee dabali (viidiyoon ofumaan gara audiootti jijjiirama).\n🌍 Sagaleewwan hundi ummataaf banaa dha — namni hundi sagalee hunda fayyadamuu danda'a.\n\n👇 Qabduwwan armaan gadii: ➕ Sagalee dabali · 🎧 Sagaleewwan koo · 🔥 Beekamoo · 🌍 Sagalee interneetii · ❓ Gargaarsa · 🌐 Afaan",
         "add": "➕ Sagalee dabali", "mine": "🎧 Sagaleewwan koo", "popular": "🔥 Beekamoo",
         "help_btn": "❓ Gargaarsa", "lang_btn": "🌐 Afaan", "admin_btn": "🛠 Admin",
         "choose_language": "🌐 <b>Afaan kee filadhu:</b>",
@@ -377,7 +377,7 @@ TEXT.update({
         "help": "❓ <b>Akkamitti fayyadamna</b>\n\n1️⃣ Chaata <b>kamiyyuu</b> keessatti <code>@{bot}</code> + jecha barreessi, fkn <code>@{bot} laugh</code>\n2️⃣ Sagalee erguuf tuqi.\n3️⃣ Sagalee booti dura, interneetii booda. Barbaachi duwwaan beekamoo agarsiisa. <code>ins: laugh</code> = interneetii qofa.\n\n<b>Ajajawwan</b>\n/add — sagalee haaraa dabali\n/internet — 🌍 myinstants.com barbaadi\n/mysounds — sagaleewwan kee\n/popular — sagaleewwan baay'ee fayyadaman\n/myid — ID koo agarsiisi\n/language — 🌐 afaan filadhu\n/cancel — dabaluu dhaabi\n\n🌍 Sagaleen hundi <b>ummataaf banaa</b> dha. Haquu kan danda'u olkaa'aa yookaan admin qofa.\n\nDaangaa: sagalee/audio/viidiyoo, hanga 20 MB, sekondii 60. Viidiyoon gara sagaleetti jijjiirama.",
     },
     "zh": {
-        "welcome": "🔊 <b>音效机器人</b>\n\n在任何聊天中使用我：输入 <code>@{bot} laugh</code> 并点一个声音。\n\n🌍 <b>所有声音都是公开的</b> — 每个人都能找到并发送每个声音。\n🌍 还包括互联网声音 — <code>@{bot} laugh</code> 显示机器人声音 + 互联网声音。<code>ins: laugh</code> = 仅互联网。\n➕ 添加你自己的声音，然后到处发送！",
+        "welcome": "👋 欢迎来到 <b>Voice Fun</b>！🔊🎉\n你在每个聊天里的音效板——搜索搞笑表情包声音，随处发送。\n\n1️⃣ 在任何聊天输入 <code>@{bot} laugh</code>，点一个声音发送。\n🌍 互联网声音也会自动出现。\n➕ 添加你自己的语音、音频或视频（视频自动转音频）。\n🌍 所有声音都是公开的——每个人都能使用每个声音。\n\n👇 下方按钮：➕ 添加声音 · 🎧 我的声音 · 🔥 热门 · 🌍 互联网声音 · ❓ 帮助 · 🌐 语言",
         "add": "➕ 添加声音", "mine": "🎧 我的声音", "popular": "🔥 热门",
         "help_btn": "❓ 帮助", "lang_btn": "🌐 语言", "admin_btn": "🛠 管理员",
         "choose_language": "🌐 <b>选择你的语言：</b>",
@@ -419,7 +419,7 @@ TEXT.update({
         "help": "❓ <b>如何使用</b>\n\n1️⃣ 在<b>任何聊天</b>中输入 <code>@{bot}</code> + 一个词，例如 <code>@{bot} laugh</code>\n2️⃣ 点一个声音发送。\n3️⃣ 机器人声音在前，互联网声音在后。空搜索显示热门声音。<code>ins: laugh</code> = 仅互联网。\n\n<b>命令</b>\n/add — 添加新声音\n/internet — 🌍 搜索 myinstants.com\n/mysounds — 你的声音（播放/删除）\n/popular — 最常用的声音\n/myid — 显示我的 Telegram ID\n/language — 🌐 选择语言\n/cancel — 停止添加\n\n🌍 每个声音都是<b>公开的</b>：任何人都能搜索和发送任何声音。只有上传者（或管理员）能删除。\n\n限制：语音/音频/视频，最大 20 MB，最长 60 秒。视频会被转换成音频。",
     },
     "hi": {
-        "welcome": "🔊 <b>साउंडबोर्ड बॉट</b>\n\nमुझे किसी भी चैट में इस्तेमाल करें: <code>@{bot} laugh</code> लिखें और किसी आवाज़ पर टैप करें।\n\n🌍 <b>सभी आवाज़ें सार्वजनिक हैं</b> — हर कोई हर आवाज़ खोज और भेज सकता है।\n🌍 इंटरनेट आवाज़ें भी शामिल हैं — <code>@{bot} laugh</code> बॉट + इंटरनेट आवाज़ें दिखाता है। <code>ins: laugh</code> = केवल इंटरनेट।\n➕ अपनी आवाज़ जोड़ें और हर जगह भेजें!",
+        "welcome": "👋 <b>Voice Fun</b> में स्वागत है! 🔊🎉\nहर चैट में आपका साउंडबोर्ड — मज़ेदार मीम आवाज़ें खोजें और कहीं भी भेजें।\n\n1️⃣ किसी भी चैट में <code>@{bot} laugh</code> लिखें, फिर आवाज़ पर टैप करें।\n🌍 इंटरनेट आवाज़ें भी अपने आप आती हैं।\n➕ अपनी वॉइस, ऑडियो या वीडियो जोड़ें (वीडियो अपने आप ऑडियो बनता है)।\n🌍 सभी आवाज़ें सार्वजनिक हैं — हर कोई हर आवाज़ इस्तेमाल कर सकता है।\n\n👇 नीचे के बटन: ➕ आवाज़ जोड़ें · 🎧 मेरी आवाज़ें · 🔥 लोकप्रिय · 🌍 इंटरनेट आवाज़ें · ❓ मदद · 🌐 भाषा",
         "add": "➕ आवाज़ जोड़ें", "mine": "🎧 मेरी आवाज़ें", "popular": "🔥 लोकप्रिय",
         "help_btn": "❓ मदद", "lang_btn": "🌐 भाषा", "admin_btn": "🛠 Admin",
         "choose_language": "🌐 <b>अपनी भाषा चुनें:</b>",
@@ -461,7 +461,7 @@ TEXT.update({
         "help": "❓ <b>कैसे इस्तेमाल करें</b>\n\n1️⃣ <b>किसी भी चैट</b> में <code>@{bot}</code> + शब्द लिखें, जैसे <code>@{bot} laugh</code>\n2️⃣ भेजने के लिए आवाज़ पर टैप करें।\n3️⃣ बॉट आवाज़ें पहले, इंटरनेट बाद में। खाली खोज लोकप्रिय दिखाती है। <code>ins: laugh</code> = केवल इंटरनेट।\n\n<b>कमांड</b>\n/add — नई आवाज़ जोड़ें\n/internet — 🌍 myinstants.com खोजें\n/mysounds — आपकी आवाज़ें\n/popular — सबसे ज़्यादा इस्तेमाल आवाज़ें\n/myid — मेरी Telegram ID\n/language — 🌐 भाषा चुनें\n/cancel — जोड़ना रोकें\n\n🌍 हर आवाज़ <b>सार्वजनिक</b> है। हटाना केवल अपलोडर या Admin कर सकता है।\n\nसीमा: वॉइस/ऑडियो/वीडियो, अधिकतम 20 MB, 60 सेकंड। वीडियो ऑडियो में बदलता है।",
     },
     "es": {
-        "welcome": "🔊 <b>Bot de sonidos</b>\n\nÚsame en cualquier chat: escribe <code>@{bot} laugh</code> y toca un sonido.\n\n🌍 <b>Todos los sonidos son públicos</b> — cualquiera puede encontrar y enviar cada sonido.\n🌍 También hay sonidos de internet — <code>@{bot} laugh</code> muestra sonidos del bot + internet. <code>ins: laugh</code> = solo internet.\n➕ Añade tu sonido y envíalo a todas partes.",
+        "welcome": "👋 ¡Bienvenido a <b>Voice Fun</b>! 🔊🎉\nTu tablero de sonidos en cada chat: busca sonidos de memes y envíalos a cualquier parte.\n\n1️⃣ En cualquier chat escribe <code>@{bot} laugh</code> y toca un sonido.\n🌍 Los sonidos de internet aparecen automáticamente.\n➕ Añade tu voz, audio o video (el video se convierte en audio solo).\n🌍 Todos los sonidos son públicos: cualquiera puede usar cada sonido.\n\n👇 Botones de abajo: ➕ Añadir sonido · 🎧 Mis sonidos · 🔥 Populares · 🌍 Sonidos de internet · ❓ Ayuda · 🌐 Idioma",
         "add": "➕ Añadir sonido", "mine": "🎧 Mis sonidos", "popular": "🔥 Populares",
         "help_btn": "❓ Ayuda", "lang_btn": "🌐 Idioma", "admin_btn": "🛠 Admin",
         "choose_language": "🌐 <b>Elige tu idioma:</b>",
@@ -503,7 +503,7 @@ TEXT.update({
         "help": "❓ <b>Cómo usar</b>\n\n1️⃣ En <b>cualquier chat</b> escribe <code>@{bot}</code> + palabra, ej. <code>@{bot} laugh</code>\n2️⃣ Toca un sonido para enviarlo.\n3️⃣ Sonidos del bot primero, internet después. Vacío = populares. <code>ins: laugh</code> = solo internet.\n\n<b>Comandos</b>\n/add — añadir sonido\n/internet — 🌍 buscar en myinstants.com\n/mysounds — tus sonidos\n/popular — más usados\n/myid — mi ID\n/language — 🌐 elegir idioma\n/cancel — parar\n\n🌍 Cada sonido es <b>público</b>. Solo quien lo subió o un Admin puede borrarlo.\n\nLímites: voz/audio/video, máx. 20 MB, 60 segundos. El video se convierte a audio.",
     },
     "fr": {
-        "welcome": "🔊 <b>Bot de sons</b>\n\nUtilise-moi dans n'importe quel chat : écris <code>@{bot} laugh</code> et touche un son.\n\n🌍 <b>Tous les sons sont publics</b> — tout le monde peut trouver et envoyer chaque son.\n🌍 Sons internet inclus — <code>@{bot} laugh</code> montre bot + internet. <code>ins: laugh</code> = internet seulement.\n➕ Ajoute ton son et envoie-le partout !",
+        "welcome": "👋 Bienvenue sur <b>Voice Fun</b> ! 🔊🎉\nTa boîte à sons dans chaque chat : trouve des sons de memes et envoie-les partout.\n\n1️⃣ Dans n'importe quel chat, écris <code>@{bot} laugh</code> et touche un son.\n🌍 Les sons internet apparaissent automatiquement.\n➕ Ajoute ta voix, un audio ou une vidéo (la vidéo devient audio automatiquement).\n🌍 Tous les sons sont publics : tout le monde peut utiliser chaque son.\n\n👇 Boutons ci-dessous : ➕ Ajouter un son · 🎧 Mes sons · 🔥 Populaires · 🌍 Sons internet · ❓ Aide · 🌐 Langue",
         "add": "➕ Ajouter un son", "mine": "🎧 Mes sons", "popular": "🔥 Populaires",
         "help_btn": "❓ Aide", "lang_btn": "🌐 Langue", "admin_btn": "🛠 Admin",
         "choose_language": "🌐 <b>Choisis ta langue :</b>",
@@ -545,7 +545,7 @@ TEXT.update({
         "help": "❓ <b>Comment utiliser</b>\n\n1️⃣ Dans <b>n'importe quel chat</b> écris <code>@{bot}</code> + un mot, ex. <code>@{bot} laugh</code>\n2️⃣ Touche un son pour l'envoyer.\n3️⃣ Sons du bot d'abord, internet ensuite. Vide = populaires. <code>ins: laugh</code> = internet seulement.\n\n<b>Commandes</b>\n/add — ajouter un son\n/internet — 🌍 chercher myinstants.com\n/mysounds — tes sons\n/popular — les plus utilisés\n/myid — mon ID\n/language — 🌐 choisir la langue\n/cancel — arrêter\n\n🌍 Chaque son est <b>public</b>. Seul l'auteur ou un Admin peut le supprimer.\n\nLimites : voix/audio/vidéo, max 20 MB, 60 secondes. La vidéo devient audio.",
     },
     "ar": {
-        "welcome": "🔊 <b>بوت الأصوات</b>\n\nاستخدمني في أي محادثة: اكتب <code>@{bot} laugh</code> واضغط صوتًا.\n\n🌍 <b>كل الأصوات عامة</b> — يمكن للجميع العثور على كل صوت وإرساله.\n🌍 أصوات الإنترنت موجودة أيضًا — <code>@{bot} laugh</code> يعرض أصوات البوت + الإنترنت. <code>ins: laugh</code> = الإنترنت فقط.\n➕ أضف صوتك وأرسله في كل مكان!",
+        "welcome": "👋 مرحبًا بك في <b>Voice Fun</b>! 🔊🎉\nلوحة الأصوات في كل محادثة — ابحث عن أصوات الميم المضحكة وأرسلها في أي مكان.\n\n1️⃣ في أي محادثة اكتب <code>@{bot} laugh</code> ثم اضغط صوتًا لإرساله.\n🌍 أصوات الإنترنت تظهر تلقائيًا أيضًا.\n➕ أضف صوتك أو ملفًا صوتيًا أو فيديو (يتحول الفيديو إلى صوت تلقائيًا).\n🌍 كل الأصوات عامة — يمكن للجميع استخدام كل صوت.\n\n👇 الأزرار بالأسفل: ➕ إضافة صوت · 🎧 أصواتي · 🔥 الشائعة · 🌍 أصوات الإنترنت · ❓ مساعدة · 🌐 اللغة",
         "add": "➕ إضافة صوت", "mine": "🎧 أصواتي", "popular": "🔥 الشائعة",
         "help_btn": "❓ مساعدة", "lang_btn": "🌐 اللغة", "admin_btn": "🛠 المشرف",
         "choose_language": "🌐 <b>اختر لغتك:</b>",
@@ -587,7 +587,7 @@ TEXT.update({
         "help": "❓ <b>كيفية الاستخدام</b>\n\n1️⃣ في <b>أي محادثة</b> اكتب <code>@{bot}</code> + كلمة، مثال <code>@{bot} laugh</code>\n2️⃣ اضغط صوتًا لإرساله.\n3️⃣ أصوات البوت أولًا ثم الإنترنت. فارغ = الشائعة. <code>ins: laugh</code> = الإنترنت فقط.\n\n<b>الأوامر</b>\n/add — إضافة صوت\n/internet — 🌍 بحث myinstants.com\n/mysounds — أصواتك\n/popular — الأكثر استخدامًا\n/myid — معرفي\n/language — 🌐 اختيار اللغة\n/cancel — إيقاف\n\n🌍 كل صوت <b>عام</b>. الحذف للرافع أو المشرف فقط.\n\nالحدود: صوت/أوديو/فيديو، حد أقصى 20 MB و60 ثانية. الفيديو يتحول إلى أوديو.",
     },
     "bn": {
-        "welcome": "🔊 <b>সাউন্ডবোর্ড বট</b>\n\nযেকোনো চ্যাটে আমাকে ব্যবহার করুন: <code>@{bot} laugh</code> লিখে একটি সাউন্ডে ট্যাপ করুন।\n\n🌍 <b>সব সাউন্ড পাবলিক</b> — সবাই প্রতিটি সাউন্ড খুঁজে পাঠাতে পারে।\n🌍 ইন্টারনেট সাউন্ডও আছে — <code>@{bot} laugh</code> বট + ইন্টারনেট দেখায়। <code>ins: laugh</code> = শুধু ইন্টারনেট।\n➕ নিজের সাউন্ড যোগ করে সব জায়গায় পাঠান!",
+        "welcome": "👋 <b>Voice Fun</b>-এ স্বাগতম! 🔊🎉\nপ্রতিটি চ্যাটে আপনার সাউন্ডবোর্ড — মজার মিম সাউন্ড খুঁজে যেকোনো জায়গায় পাঠান।\n\n1️⃣ যেকোনো চ্যাটে <code>@{bot} laugh</code> লিখে একটি সাউন্ডে ট্যাপ করুন।\n🌍 ইন্টারনেট সাউন্ডও নিজে নিজে আসে।\n➕ নিজের ভয়েস, অডিও বা ভিডিও যোগ করুন (ভিডিও নিজে নিজে অডিও হয়)।\n🌍 সব সাউন্ড পাবলিক — সবাই প্রতিটি সাউন্ড ব্যবহার করতে পারে।\n\n👇 নিচের বোতাম: ➕ সাউন্ড যোগ করুন · 🎧 আমার সাউন্ড · 🔥 জনপ্রিয় · 🌍 ইন্টারনেট সাউন্ড · ❓ সাহায্য · 🌐 ভাষা",
         "add": "➕ সাউন্ড যোগ করুন", "mine": "🎧 আমার সাউন্ড", "popular": "🔥 জনপ্রিয়",
         "help_btn": "❓ সাহায্য", "lang_btn": "🌐 ভাষা", "admin_btn": "🛠 Admin",
         "choose_language": "🌐 <b>আপনার ভাষা বেছে নিন:</b>",
@@ -629,7 +629,7 @@ TEXT.update({
         "help": "❓ <b>কীভাবে ব্যবহার করবেন</b>\n\n1️⃣ <b>যেকোনো চ্যাটে</b> <code>@{bot}</code> + শব্দ লিখুন, যেমন <code>@{bot} laugh</code>\n2️⃣ পাঠাতে সাউন্ডে ট্যাপ করুন।\n3️⃣ বট সাউন্ড আগে, ইন্টারনেট পরে। খালি = জনপ্রিয়। <code>ins: laugh</code> = শুধু ইন্টারনেট।\n\n<b>কমান্ড</b>\n/add — সাউন্ড যোগ করুন\n/internet — 🌍 myinstants.com খুঁজুন\n/mysounds — আপনার সাউন্ড\n/popular — সবচেয়ে ব্যবহৃত\n/myid — আমার ID\n/language — 🌐 ভাষা বেছে নিন\n/cancel — থামুন\n\n🌍 প্রতিটি সাউন্ড <b>পাবলিক</b>। মুছতে পারে আপলোডকারী বা Admin।\n\nসীমা: ভয়েস/অডিও/ভিডিও, সর্বোচ্চ 20 MB, 60 সেকেন্ড। ভিডিও অডিও হয়।",
     },
     "pt": {
-        "welcome": "🔊 <b>Bot de sons</b>\n\nUsa-me em qualquer chat: escreve <code>@{bot} laugh</code> e toca num som.\n\n🌍 <b>Todos os sons são públicos</b> — todos podem encontrar e enviar cada som.\n🌍 Sons da internet incluídos — <code>@{bot} laugh</code> mostra bot + internet. <code>ins: laugh</code> = só internet.\n➕ Adiciona o teu som e envia para todo o lado!",
+        "welcome": "👋 Bem-vindo ao <b>Voice Fun</b>! 🔊🎉\nA tua caixa de sons em cada chat — encontra sons de memes e envia-os para qualquer lado.\n\n1️⃣ Em qualquer chat escreve <code>@{bot} laugh</code> e toca num som.\n🌍 Os sons da internet aparecem automaticamente.\n➕ Adiciona a tua voz, áudio ou vídeo (o vídeo vira áudio automaticamente).\n🌍 Todos os sons são públicos — todos podem usar cada som.\n\n👇 Botões abaixo: ➕ Adicionar som · 🎧 Meus sons · 🔥 Populares · 🌍 Sons da internet · ❓ Ajuda · 🌐 Idioma",
         "add": "➕ Adicionar som", "mine": "🎧 Meus sons", "popular": "🔥 Populares",
         "help_btn": "❓ Ajuda", "lang_btn": "🌐 Idioma", "admin_btn": "🛠 Admin",
         "choose_language": "🌐 <b>Escolhe o teu idioma:</b>",
@@ -671,7 +671,7 @@ TEXT.update({
         "help": "❓ <b>Como usar</b>\n\n1️⃣ Em <b>qualquer chat</b> escreve <code>@{bot}</code> + palavra, ex. <code>@{bot} laugh</code>\n2️⃣ Toca num som para enviar.\n3️⃣ Sons do bot primeiro, internet depois. Vazio = populares. <code>ins: laugh</code> = só internet.\n\n<b>Comandos</b>\n/add — adicionar som\n/internet — 🌍 pesquisar myinstants.com\n/mysounds — os teus sons\n/popular — mais usados\n/myid — o meu ID\n/language — 🌐 escolher idioma\n/cancel — parar\n\n🌍 Cada som é <b>público</b>. Só quem enviou ou um Admin pode apagar.\n\nLimites: voz/áudio/vídeo, máx. 20 MB, 60 segundos. Vídeo vira áudio.",
     },
     "ru": {
-        "welcome": "🔊 <b>Звуковой бот</b>\n\nИспользуй меня в любом чате: напиши <code>@{bot} laugh</code> и нажми звук.\n\n🌍 <b>Все звуки публичные</b> — каждый может найти и отправить каждый звук.\n🌍 Звуки из интернета тоже есть — <code>@{bot} laugh</code> показывает бот + интернет. <code>ins: laugh</code> = только интернет.\n➕ Добавь свой звук и отправляй везде!",
+        "welcome": "👋 Добро пожаловать в <b>Voice Fun</b>! 🔊🎉\nТвой саундборд в каждом чате — ищи смешные мем-звуки и отправляй куда угодно.\n\n1️⃣ В любом чате напиши <code>@{bot} laugh</code> и нажми звук.\n🌍 Звуки из интернета появляются автоматически.\n➕ Добавь свой голос, аудио или видео (видео само станет аудио).\n🌍 Все звуки публичные — каждый может использовать каждый звук.\n\n👇 Кнопки ниже: ➕ Добавить звук · 🎧 Мои звуки · 🔥 Популярные · 🌍 Звуки из интернета · ❓ Помощь · 🌐 Язык",
         "add": "➕ Добавить звук", "mine": "🎧 Мои звуки", "popular": "🔥 Популярные",
         "help_btn": "❓ Помощь", "lang_btn": "🌐 Язык", "admin_btn": "🛠 Admin",
         "choose_language": "🌐 <b>Выбери язык:</b>",
@@ -713,7 +713,7 @@ TEXT.update({
         "help": "❓ <b>Как пользоваться</b>\n\n1️⃣ В <b>любом чате</b> напиши <code>@{bot}</code> + слово, напр. <code>@{bot} laugh</code>\n2️⃣ Нажми звук, чтобы отправить.\n3️⃣ Звуки бота сначала, интернет потом. Пусто = популярные. <code>ins: laugh</code> = только интернет.\n\n<b>Команды</b>\n/add — добавить звук\n/internet — 🌍 искать myinstants.com\n/mysounds — твои звуки\n/popular — самые используемые\n/myid — мой ID\n/language — 🌐 выбрать язык\n/cancel — остановить\n\n🌍 Каждый звук <b>публичный</b>. Удалить может загрузивший или Admin.\n\nЛимиты: голос/аудио/видео, макс. 20 MB, 60 секунд. Видео становится аудио.",
     },
     "ur": {
-        "welcome": "🔊 <b>ساؤنڈ بورڈ بوٹ</b>\n\nمجھے کسی بھی چیٹ میں استعمال کریں: <code>@{bot} laugh</code> لکھیں اور آواز پر ٹیپ کریں۔\n\n🌍 <b>تمام آوازیں عوامی ہیں</b> — ہر کوئی ہر آواز تلاش کر کے بھیج سکتا ہے۔\n🌍 انٹرنیٹ آوازیں بھی شامل ہیں — <code>@{bot} laugh</code> بوٹ + انٹرنیٹ دکھاتا ہے۔ <code>ins: laugh</code> = صرف انٹرنیٹ۔\n➕ اپنی آواز شامل کریں اور ہر جگہ بھیجیں!",
+        "welcome": "👋 <b>Voice Fun</b> میں خوش آمدید! 🔊🎉\nہر چیٹ میں آپ کا ساؤنڈ بورڈ — مزے دار میم آوازیں تلاش کریں اور کہیں بھی بھیجیں۔\n\n1️⃣ کسی بھی چیٹ میں <code>@{bot} laugh</code> لکھیں اور آواز پر ٹیپ کریں۔\n🌍 انٹرنیٹ آوازیں بھی خود بخود آتی ہیں۔\n➕ اپنی آواز، آڈیو یا ویڈیو شامل کریں (ویڈیو خود بخود آڈیو بن جاتا ہے)۔\n🌍 تمام آوازیں عوامی ہیں — ہر کوئی ہر آواز استعمال کر سکتا ہے۔\n\n👇 نیچے کے بٹن: ➕ آواز شامل کریں · 🎧 میری آوازیں · 🔥 مقبول · 🌍 انٹرنیٹ آوازیں · ❓ مدد · 🌐 زبان",
         "add": "➕ آواز شامل کریں", "mine": "🎧 میری آوازیں", "popular": "🔥 مقبول",
         "help_btn": "❓ مدد", "lang_btn": "🌐 زبان", "admin_btn": "🛠 ایڈمن",
         "choose_language": "🌐 <b>اپنی زبان منتخب کریں:</b>",
@@ -755,7 +755,7 @@ TEXT.update({
         "help": "❓ <b>کیسے استعمال کریں</b>\n\n1️⃣ <b>کسی بھی چیٹ</b> میں <code>@{bot}</code> + لفظ لکھیں، مثلاً <code>@{bot} laugh</code>\n2️⃣ بھیجنے کے لیے آواز پر ٹیپ کریں۔\n3️⃣ بوٹ آوازیں پہلے، انٹرنیٹ بعد میں۔ خالی = مقبول۔ <code>ins: laugh</code> = صرف انٹرنیٹ۔\n\n<b>احکامات</b>\n/add — آواز شامل کریں\n/internet — 🌍 myinstants.com تلاش کریں\n/mysounds — آپ کی آوازیں\n/popular — سب سے زیادہ استعمال شدہ\n/myid — میری ID\n/language — 🌐 زبان منتخب کریں\n/cancel — روکیں\n\n🌍 ہر آواز <b>عوامی</b> ہے۔ حذف اپ لوڈر یا ایڈمن کر سکتا ہے۔\n\nحد: وائس/آڈیو/ویڈیو، زیادہ سے زیادہ 20 MB، 60 سیکنڈ۔ ویڈیو آڈیو بنتی ہے۔",
     },
     "ti": {
-        "welcome": "🔊 <b>ቦት ድምጺ</b>\n\nኣብ ዝኾነ ቻት ተጠቐመኒ: <code>@{bot} laugh</code> ጽሓፍ እሞ ድምጺ ጠውቕ።\n\n🌍 <b>ኩሎም ድምጽታት ንህዝቢ ክፉታት እዮም</b> — ነፍሲ ወከፍ ሰብ ነፍሲ ወከፍ ድምጺ ክረክብን ክልእኽን ይኽእል።\n🌍 ድምጽታት ኢንተርነት እውን ኣለዉ — <code>@{bot} laugh</code> ቦት + ኢንተርነት የርኢ። <code>ins: laugh</code> = ኢንተርነት ጥራይ።\n➕ ድምጽኻ ወስኽ እሞ ኣብ ኩሉ ቦታ ስደድ!",
+        "welcome": "👋 ናብ <b>Voice Fun</b> እንቋዕ ብደሓን መጻእካ! 🔊🎉\nኣብ ነፍሲ ወከፍ ቻት ዝሰርሕ ቦርድ ድምጽኻ — ናይ ሚም ድምጽታት ድለ እሞ ኣብ ኩሉ ቦታ ስደድ።\n\n1️⃣ ኣብ ዝኾነ ቻት <code>@{bot} laugh</code> ጽሓፍ እሞ ድምጺ ጠውቕ።\n🌍 ድምጽታት ኢንተርነት እውን ብባዕሎም ይመጹ።\n➕ ድምጽኻ፣ ኦድዮ ወይ ቪድዮ ወስኽ (ቪድዮ ብባዕሉ ናብ ኦድዮ ይቕየር)።\n🌍 ኩሎም ድምጽታት ንህዝቢ ክፉታት እዮም — ነፍሲ ወከፍ ሰብ ነፍሲ ወከፍ ድምጺ ክጥቀም ይኽእል።\n\n👇 ኣብ ታሕቲ ዘለዉ ቁልፍታት: ➕ ድምጺ ወስኽ · 🎧 ድምጽታተይ · 🔥 ፍሉጣት · 🌍 ድምጽታት ኢንተርነት · ❓ ሓገዝ · 🌐 ቋንቋ",
         "add": "➕ ድምጺ ወስኽ", "mine": "🎧 ድምጽታተይ", "popular": "🔥 ፍሉጣት",
         "help_btn": "❓ ሓገዝ", "lang_btn": "🌐 ቋንቋ", "admin_btn": "🛠 Admin",
         "choose_language": "🌐 <b>ቋንቋኻ ምረጽ:</b>",
@@ -797,7 +797,7 @@ TEXT.update({
         "help": "❓ <b>ከመይ ትጥቀም</b>\n\n1️⃣ ኣብ <b>ዝኾነ ቻት</b> <code>@{bot}</code> + ቃል ጽሓፍ፣ ንኣብነት <code>@{bot} laugh</code>\n2️⃣ ንምስዳድ ድምጺ ጠውቕ።\n3️⃣ ድምጽታት ቦት መጀመርታ፣ ኢንተርነት ድሕሪኡ። ባዶ = ፍሉጣት። <code>ins: laugh</code> = ኢንተርነት ጥራይ።\n\n<b>ትእዛዛት</b>\n/add — ድምጺ ወስኽ\n/internet — 🌍 myinstants.com ድለ\n/mysounds — ድምጽታትካ\n/popular — ዝበዝሐ ዝጥቀም\n/myid — IDይ\n/language — 🌐 ቋንቋ ምረጽ\n/cancel — ኣቁም\n\n🌍 ነፍሲ ወከፍ ድምጺ <b>ንህዝቢ ክፉት</b> እዩ። ምድምሳስ ዝኸኣል ዝሰደደ ወይ Admin ጥራይ።\n\nደረት: ድምጺ/ኦድዮ/ቪድዮ፣ ዝለዓለ 20 MB፣ 60 ሰከንድ። ቪድዮ ኦድዮ ይኸውን።",
     },
     "so": {
-        "welcome": "🔊 <b>Bot-ka Codka</b>\n\nIgu isticmaal chat kasta: qor <code>@{bot} laugh</code> oo taabo cod.\n\n🌍 <b>Dhammaan codadku waa dadweyne</b> — qof walba cod walba wuu heli karaa wuuna diri karaa.\n🌍 Codadka internet-ka waa ku jiraan — <code>@{bot} laugh</code> wuxuu muujiyaa bot + internet. <code>ins: laugh</code> = internet oo keliya.\n➕ Codkaaga ku dar oo meel walba u dir!",
+        "welcome": "👋 Ku soo dhawoow <b>Voice Fun</b>! 🔊🎉\nSawirka codkaaga chat kasta — raadi codad meme oo qosol leh oo meel walba u dir.\n\n1️⃣ Chat kasta qor <code>@{bot} laugh</code> oo taabo cod.\n🌍 Codadka internet-kuna si toos ah ayay u yimaadaan.\n➕ Codkaaga, audio ama video ku dar (video-gu si toos ah audio ayuu noqdaa).\n🌍 Dhammaan codadku waa dadweyne — qof walba cod walba wuu isticmaali karaa.\n\n👇 Badhamada hoose: ➕ Cod ku dar · 🎧 Codadkayga · 🔥 Caanka ah · 🌍 Codadka internet-ka · ❓ Caawimo · 🌐 Luuqad",
         "add": "➕ Cod ku dar", "mine": "🎧 Codadkayga", "popular": "🔥 Caanka ah",
         "help_btn": "❓ Caawimo", "lang_btn": "🌐 Luuqad", "admin_btn": "🛠 Admin",
         "choose_language": "🌐 <b>Dooro luuqaddaada:</b>",
@@ -839,7 +839,7 @@ TEXT.update({
         "help": "❓ <b>Sida loo isticmaalo</b>\n\n1️⃣ <b>Chat kasta</b> qor <code>@{bot}</code> + eray, tusaale <code>@{bot} laugh</code>\n2️⃣ Taabo cod si aad u dirto.\n3️⃣ Codadka bot-ka marka hore, internet kadib. Madhan = caanka. <code>ins: laugh</code> = internet oo keliya.\n\n<b>Amarrada</b>\n/add — cod ku dar\n/internet — 🌍 myinstants.com raadi\n/mysounds — codadkaaga\n/popular — kuwa ugu isticmaal badan\n/myid — ID-gayga\n/language — 🌐 luuqad dooro\n/cancel — jooji\n\n🌍 Cod kasta waa <b>dadweyne</b>. Tirtiri karaa soo-geliyaha ama Admin oo keliya.\n\nXad: cod/audio/video, ugu badnaan 20 MB, 60 ilbiriqsi. Video audio ayuu noqdaa.",
     },
     "de": {
-        "welcome": "🔊 <b>Soundboard-Bot</b>\n\nNutze mich in jedem Chat: Schreibe <code>@{bot} laugh</code> und tippe auf einen Sound.\n\n🌍 <b>Alle Sounds sind öffentlich</b> — jeder kann jeden Sound finden und senden.\n🌍 Internet-Sounds sind dabei — <code>@{bot} laugh</code> zeigt Bot + Internet. <code>ins: laugh</code> = nur Internet.\n➕ Füge deinen Sound hinzu und sende ihn überall!",
+        "welcome": "👋 Willkommen bei <b>Voice Fun</b>! 🔊🎉\nDein Soundboard in jedem Chat — finde lustige Meme-Sounds und sende sie überallhin.\n\n1️⃣ Schreibe in jedem Chat <code>@{bot} laugh</code> und tippe auf einen Sound.\n🌍 Internet-Sounds erscheinen automatisch.\n➕ Füge deine Stimme, Audio oder Video hinzu (Video wird automatisch zu Audio).\n🌍 Alle Sounds sind öffentlich — jeder kann jeden Sound nutzen.\n\n👇 Buttons unten: ➕ Sound hinzufügen · 🎧 Meine Sounds · 🔥 Beliebt · 🌍 Internet-Sounds · ❓ Hilfe · 🌐 Sprache",
         "add": "➕ Sound hinzufügen", "mine": "🎧 Meine Sounds", "popular": "🔥 Beliebt",
         "help_btn": "❓ Hilfe", "lang_btn": "🌐 Sprache", "admin_btn": "🛠 Admin",
         "choose_language": "🌐 <b>Wähle deine Sprache:</b>",
@@ -881,7 +881,7 @@ TEXT.update({
         "help": "❓ <b>So geht's</b>\n\n1️⃣ In <b>jedem Chat</b> schreibe <code>@{bot}</code> + Wort, z. B. <code>@{bot} laugh</code>\n2️⃣ Tippe einen Sound zum Senden.\n3️⃣ Bot-Sounds zuerst, Internet danach. Leer = beliebt. <code>ins: laugh</code> = nur Internet.\n\n<b>Befehle</b>\n/add — Sound hinzufügen\n/internet — 🌍 myinstants.com suchen\n/mysounds — deine Sounds\n/popular — meistgenutzt\n/myid — meine ID\n/language — 🌐 Sprache wählen\n/cancel — stoppen\n\n🌍 Jeder Sound ist <b>öffentlich</b>. Löschen kann nur der Uploader oder Admin.\n\nLimits: Sprache/Audio/Video, max. 20 MB, 60 Sekunden. Video wird Audio.",
     },
     "tr": {
-        "welcome": "🔊 <b>Ses Botu</b>\n\nBeni her sohbette kullan: <code>@{bot} laugh</code> yaz ve bir sese dokun.\n\n🌍 <b>Tüm sesler herkese açık</b> — herkes her sesi bulup gönderebilir.\n🌍 İnternet sesleri de var — <code>@{bot} laugh</code> bot + internet gösterir. <code>ins: laugh</code> = sadece internet.\n➕ Sesini ekle ve her yere gönder!",
+        "welcome": "👋 <b>Voice Fun</b>'a hoş geldin! 🔊🎉\nHer sohbette ses panon — komik meme sesleri bul ve her yere gönder.\n\n1️⃣ Herhangi bir sohbette <code>@{bot} laugh</code> yaz ve bir sese dokun.\n🌍 İnternet sesleri de otomatik gelir.\n➕ Sesini, ses dosyanı veya videonu ekle (video otomatik sese dönüşür).\n🌍 Tüm sesler herkese açık — herkes her sesi kullanabilir.\n\n👇 Aşağıdaki düğmeler: ➕ Ses ekle · 🎧 Seslerim · 🔥 Popüler · 🌍 İnternet sesleri · ❓ Yardım · 🌐 Dil",
         "add": "➕ Ses ekle", "mine": "🎧 Seslerim", "popular": "🔥 Popüler",
         "help_btn": "❓ Yardım", "lang_btn": "🌐 Dil", "admin_btn": "🛠 Admin",
         "choose_language": "🌐 <b>Dilini seç:</b>",
@@ -923,7 +923,7 @@ TEXT.update({
         "help": "❓ <b>Nasıl kullanılır</b>\n\n1️⃣ <b>Her sohbette</b> <code>@{bot}</code> + kelime yaz, örn. <code>@{bot} laugh</code>\n2️⃣ Göndermek için sese dokun.\n3️⃣ Bot sesleri önce, internet sonra. Boş = popüler. <code>ins: laugh</code> = sadece internet.\n\n<b>Komutlar</b>\n/add — ses ekle\n/internet — 🌍 myinstants.com ara\n/mysounds — seslerin\n/popular — en çok kullanılanlar\n/myid — ID'm\n/language — 🌐 dil seç\n/cancel — durdur\n\n🌍 Her ses <b>herkese açık</b>. Silebilen yükleyen veya Admin.\n\nSınır: ses/audio/video, en fazla 20 MB, 60 saniye. Video audio olur.",
     },
     "sw": {
-        "welcome": "🔊 <b>Boti ya Sauti</b>\n\nNitumia katika gumzo lolote: andika <code>@{bot} laugh</code> kisha gusa sauti.\n\n🌍 <b>Sauti zote ni za umma</b> — kila mtu anaweza kupata na kutuma kila sauti.\n🌍 Sauti za interneti zimo pia — <code>@{bot} laugh</code> inaonyesha boti + interneti. <code>ins: laugh</code> = interneti pekee.\n➕ Ongeza sauti yako na uitume kila mahali!",
+        "welcome": "👋 Karibu <b>Voice Fun</b>! 🔊🎉\nBodi yako ya sauti katika kila gumzo — tafuta sauti za meme za kuchekesha na uzitume popote.\n\n1️⃣ Katika gumzo lolote andika <code>@{bot} laugh</code> kisha gusa sauti.\n🌍 Sauti za interneti pia huja zenyewe.\n➕ Ongeza sauti yako, audio au video (video hubadilika kuwa audio yenyewe).\n🌍 Sauti zote ni za umma — kila mtu anaweza kutumia kila sauti.\n\n👇 Vitufe hapa chini: ➕ Ongeza sauti · 🎧 Sauti zangu · 🔥 Maarufu · 🌍 Sauti za interneti · ❓ Msaada · 🌐 Lugha",
         "add": "➕ Ongeza sauti", "mine": "🎧 Sauti zangu", "popular": "🔥 Maarufu",
         "help_btn": "❓ Msaada", "lang_btn": "🌐 Lugha", "admin_btn": "🛠 Admin",
         "choose_language": "🌐 <b>Chagua lugha yako:</b>",
