@@ -155,6 +155,15 @@ automatically (the `language_code` column is added on startup).
 - Video notes (round videos), animations and video/audio documents are
   accepted; videos are converted to MP3 audio (ffmpeg required — on
   Railway/Nixpacks `nixpacks.toml` installs it).
-- **Railway persistence:** the container filesystem is ephemeral. Attach a
-  Volume (mount e.g. `/data`) and set `DB_PATH=/data/sounds.db`, otherwise
-  sounds/users/claimed admins are wiped on every redeploy.
+- **Railway persistence (IMPORTANT):** the container filesystem is
+  ephemeral. Attach a Volume (mount e.g. `/data`) — the bot then uses it
+  automatically via `RAILWAY_VOLUME_MOUNT_PATH` (or set
+  `DB_PATH=/data/sounds.db`). Without a Volume, sounds/users/claimed
+  admins are wiped on every redeploy and the bot looks empty/broken.
+- **Inline mode must be ON in @BotFather** (`/setinline` + placeholder,
+  `/setinlinefeedback` → Enabled), otherwise typing `@Voice_Funbot word`
+  in other chats shows nothing. The bot checks this at startup, logs an
+  error, and shows a warning in the admin dashboard if it is off.
+- Admins see a **🛠 Admin** button on the main keyboard (only admins);
+  `/admin` also works. Only ONE instance may poll with the token — a
+  second running copy causes conflicts and missing/random replies.

@@ -19,6 +19,7 @@ Features
 Setup: see README.md. Token goes in .env only — never in chat / code.
 """
 import asyncio
+import contextlib
 import hmac
 import html
 import logging
@@ -38,7 +39,9 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.types import (
+    BotCommand,
     CallbackQuery,
+    ErrorEvent,
     ChosenInlineResult,
     FSInputFile,
     InlineKeyboardButton,
@@ -47,6 +50,7 @@ from aiogram.types import (
     InlineQueryResultCachedAudio,
     InlineQueryResultCachedVideo,
     InlineQueryResultCachedVoice,
+    InlineQueryResultsButton,
     KeyboardButton,
     Message,
     ReplyKeyboardMarkup,
@@ -88,9 +92,30 @@ ADMIN_IDS = _load_admin_ids()
 # unset, so random users can never claim admin. Never hard-code a real code.
 ADMIN_CLAIM_CODE = os.getenv("ADMIN_CLAIM_CODE", "").strip()
 BOT_ID = None  # filled at startup; the bot's own ID is never an admin
-_db_env = os.getenv("DB_PATH", "sounds.db")
-DB_PATH = Path(_db_env) if os.path.isabs(_db_env) else Path(__file__).with_name(_db_env)
-MAX_BYTES = 20 * 1024 * 1024      # 20 MB, same spirit as @comsobot
+INLINE_ENABLED = None  # filled at startup from get_me().supports_inline_queries
+
+
+def resolve_db_path(env=None) -> Path:
+    """DB location. Railway's filesystem is EPHEMERAL: without a Volume the
+    DB (sounds/users) is wiped on every redeploy, so the bot looks empty /
+    "not working". If a Railway Volume is attached, Railway sets
+    RAILWAY_VOLUME_MOUNT_PATH — use it automatically (zero config), unless
+    DB_PATH is explicitly set."""
+    env = os.environ if env is None else env
+    explicit = (env.get("DB_PATH") or "").strip()
+    if explicit:
+        return (Path(explicit) if os.path.isabs(explicit)
+                else Path(__file__).with_name(explicit))
+    volume = (env.get("RAILWAY_VOLUME_MOUNT_PATH") or "").strip()
+    if volume:
+        return Path(volume) / "sounds.db"
+    return Path(__file__).with_name("sounds.db")
+
+
+DB_PATH = resolve_db_path()
+# Bot API can only download files up to 20 MB; stay safely under it so a
+# file that passes our check can actually be downloaded for conversion.
+MAX_BYTES = 19_500_000
 MAX_SECONDS = 60                  # 60 seconds
 INLINE_LIMIT = 30
 ADMIN_PAGE_SIZE = 8  # users / sounds per dashboard page
@@ -103,7 +128,9 @@ TEXT = {
     "en": {
         "welcome": "🔊 <b>Soundboard Bot</b>\n\nUse me in any chat: type <code>@{bot} laugh</code> and tap a sound.\n\n➕ Add your own sound, then send it everywhere!",
         "add": "➕ Add sound", "mine": "🎧 My sounds", "popular": "🔥 Popular",
-        "help_btn": "❓ Help", "lang_btn": "🌐 አማርኛ",
+        "help_btn": "❓ Help", "lang_btn": "🌐 አማርኛ", "admin_btn": "🛠 Admin",
+        "error": "⚠️ Something went wrong. Send /start and try again.",
+        "inline_off": "⚠️ <b>Inline mode is OFF</b> — searching sounds in other chats will not work until the owner enables it in @BotFather: /setinline, choose this bot, set placeholder <code>Search sounds...</code>. Also /setinlinefeedback → Enabled.",
         "ask_title": "✏️ Send the <b>title</b> of your sound (e.g. <i>funny laugh</i>).\nSend /cancel to stop.",
         "ask_tags": "🏷️ Now send <b>tags</b> separated by commas (e.g. <i>laugh, funny, meme</i>).\nOr send <code>-</code> for no tags.",
         "ask_media": "🎙️ Now send the <b>voice, audio or video</b> (max 20 MB, max 60 seconds). Videos are converted to audio.",
@@ -114,12 +141,12 @@ TEXT = {
         "too_big": "⚠️ Too big. Max 20 MB and 60 seconds. Send a smaller one, or /cancel.",
         "bad_media": "⚠️ Please send a voice, audio or video file. Or /cancel.",
         "title_long": "⚠️ Title too long (max 64 characters). Try again.",
-        "no_mine": "You have no sounds yet. Tap ➕ Add sound!",
+        "no_mine": "🎧 You have no sounds yet.\n\nTap <b>➕ Add sound</b> below, give it a name, then send a voice, audio or video. After that, type <code>@{bot} name</code> in any chat to send it.",
         "my_list": "🎧 <b>Your sounds</b> — tap ▶️ to play, 🗑️ to delete:",
         "deleted": "🗑️ Deleted.",
         "not_yours": "That sound is not yours.",
         "popular_list": "🔥 <b>Popular sounds</b>:",
-        "no_popular": "No sounds yet. Be the first — tap ➕ Add sound!",
+        "no_popular": "🔥 No sounds yet — the library is empty.\n\nBe the first: tap <b>➕ Add sound</b> below and upload a funny voice, audio or video.",
         "lang_set": "Language: English 🇬🇧",
         "banned": "🚫 You are banned from using this bot.",
         "not_admin": "⛔ Admin only.\nYour Telegram ID is <code>{uid}</code>.\nSend /myid to see it. The owner must put this ID in ADMIN_IDS (Railway variables) and redeploy.",
@@ -146,7 +173,9 @@ TEXT = {
     "am": {
         "welcome": "🔊 <b>የድምፅ ቦርድ ቦት</b>\n\nበማንኛውም ቻት ውስጥ ተጠቀምብኝ፦ <code>@{bot} ሳቅ</code> ብለህ ጽፈህ ድምፁን ንካ።\n\n➕ የራስህን ድምፅ ጨምር፣ ከዚያ በየቦታው ላክ!",
         "add": "➕ ድምፅ ጨምር", "mine": "🎧 ድምፆቼ", "popular": "🔥 ታዋቂ",
-        "help_btn": "❓ እገዛ", "lang_btn": "🌐 English",
+        "help_btn": "❓ እገዛ", "lang_btn": "🌐 English", "admin_btn": "🛠 Admin",
+        "error": "⚠️ የሆነ ችግር ተፈጥሯል። /start ላክና እንደገና ሞክር።",
+        "inline_off": "⚠️ <b>Inline mode ጠፍቷል</b> — ባለቤቱ በ @BotFather ውስጥ /setinline ብሎ እስኪያበራ ድረስ በሌሎች ቻቶች ድምፅ መፈለግ አይሠራም።",
         "ask_title": "✏️ የድምፁን <b>ርዕስ</b> ላክ (ለምሳሌ <i>አስቂኝ ሳቅ</i>)።\nለማቆም /cancel ላክ።",
         "ask_tags": "🏷️ አሁን <b>መለያዎችን</b> በኮማ ለይተህ ላክ (ለምሳሌ <i>ሳቅ, አስቂኝ, ሚም</i>)።\nመለያ ከሌለ <code>-</code> ላክ።",
         "ask_media": "🎙️ አሁን <b>የድምፅ፣ ኦዲዮ ወይም ቪዲዮ</b> ፋይሉን ላክ (ከፍተኛ 20 MB፣ 60 ሰከንድ)። ቪዲዮ ወደ ድምፅ ይቀየራል።",
@@ -157,12 +186,12 @@ TEXT = {
         "too_big": "⚠️ በጣም ትልቅ ነው። ከፍተኛ 20 MB እና 60 ሰከንድ። ትንሽ ላክ ወይም /cancel።",
         "bad_media": "⚠️ እባክህ የድምፅ፣ ኦዲዮ ወይም ቪዲዮ ፋይል ላክ። ወይም /cancel።",
         "title_long": "⚠️ ርዕሱ በጣም ረጅም ነው (ከፍተኛ 64 ፊደላት)። እንደገና ሞክር።",
-        "no_mine": "እስካሁን ድምፅ የለህም። ➕ ድምፅ ጨምር ንካ!",
+        "no_mine": "🎧 እስካሁን ድምፅ የለህም።\n\nከታች <b>➕ ድምፅ ጨምር</b> ንካ፣ ስም ስጠው፣ ከዚያ ድምፅ/ኦዲዮ/ቪዲዮ ላክ።",
         "my_list": "🎧 <b>ድምፆችህ</b> — ለማጫወት ▶️፣ ለመሰረዝ 🗑️ ንካ፦",
         "deleted": "🗑️ ተሰርዟል።",
         "not_yours": "ይህ ድምፅ የራስህ አይደለም።",
         "popular_list": "🔥 <b>ታዋቂ ድምፆች</b>፦",
-        "no_popular": "እስካሁን ድምፅ የለም። አንተ ቀዳሚ ሁን — ➕ ድምፅ ጨምር ንካ!",
+        "no_popular": "🔥 እስካሁን ድምፅ የለም። አንተ ቀዳሚ ሁን — ከታች <b>➕ ድምፅ ጨምር</b> ንካ።",
         "lang_set": "ቋንቋ፦ አማርኛ 🇪🇹",
         "banned": "🚫 ከዚህ ቦት ተከልክለሃል።",
         "not_admin": "⛔ ለአስተዳዳሪ ብቻ።\nየቴሌግራም IDህ <code>{uid}</code> ነው።\n/myid ላክ። ባለቤቱ ይህን ID በ ADMIN_IDS ውስጥ አስገብቶ እንደገና መላክ አለበት።",
@@ -194,10 +223,25 @@ def t(lang: str, key: str, **kw) -> str:
 
 
 # ---------------------------------------------------------------- DB
-def db() -> sqlite3.Connection:
-    conn = sqlite3.connect(DB_PATH)
+@contextlib.contextmanager
+def db():
+    """SQLite connection that actually closes (sqlite3's own context
+    manager only commits). WAL + busy_timeout so inline search and message
+    handlers running at the same time don't die with "database is locked"
+    (which used to fail silently — the user just saw nothing happen)."""
+    conn = sqlite3.connect(DB_PATH, timeout=10)
     conn.row_factory = sqlite3.Row
-    return conn
+    try:
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA busy_timeout=8000")
+        conn.execute("PRAGMA synchronous=NORMAL")
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
 
 
 def init_db() -> None:
@@ -314,17 +358,19 @@ def track_user(user) -> None:
     # Telegram does NOT give the user's country.
     language_code = getattr(user, "language_code", None)
     now = int(time.time())
+    # New users whose Telegram app is Amharic start in Amharic.
+    lang = "am" if (language_code or "").lower().startswith("am") else "en"
     with db() as c:
         c.execute(
-            "INSERT INTO users(user_id,username,first_name,language_code,"
+            "INSERT INTO users(user_id,lang,username,first_name,language_code,"
             "created_at,last_seen_at) "
-            "VALUES(?,?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET "
+            "VALUES(?,?,?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET "
             "username=COALESCE(excluded.username, users.username), "
             "first_name=COALESCE(excluded.first_name, users.first_name), "
             "language_code=COALESCE(excluded.language_code, users.language_code), "
             "created_at=COALESCE(users.created_at, excluded.created_at), "
             "last_seen_at=excluded.last_seen_at",
-            (uid, username, first_name, language_code, now, now),
+            (uid, lang, username, first_name, language_code, now, now),
         )
 
 
@@ -380,15 +426,15 @@ def search_sounds(query: str, limit: int = INLINE_LIMIT):
 
 
 # ---------------------------------------------------------------- UI
-def main_keyboard(lang: str) -> ReplyKeyboardMarkup:
-    return ReplyKeyboardMarkup(
-        keyboard=[
-            [KeyboardButton(text=t(lang, "add")), KeyboardButton(text=t(lang, "mine"))],
-            [KeyboardButton(text=t(lang, "popular")), KeyboardButton(text=t(lang, "help_btn"))],
-            [KeyboardButton(text=t(lang, "lang_btn"))],
-        ],
-        resize_keyboard=True,
-    )
+def main_keyboard(lang: str, admin: bool = False) -> ReplyKeyboardMarkup:
+    rows = [
+        [KeyboardButton(text=t(lang, "add")), KeyboardButton(text=t(lang, "mine"))],
+        [KeyboardButton(text=t(lang, "popular")), KeyboardButton(text=t(lang, "help_btn"))],
+        [KeyboardButton(text=t(lang, "lang_btn"))],
+    ]
+    if admin:  # admins must SEE the admin page, not guess /admin
+        rows.append([KeyboardButton(text=t(lang, "admin_btn"))])
+    return ReplyKeyboardMarkup(keyboard=rows, resize_keyboard=True)
 
 
 class AddSound(StatesGroup):
@@ -426,6 +472,10 @@ def extract_media(message):
         return message.video_note, "video"
     if getattr(message, "animation", None):
         return message.animation, "video"
+    sticker = getattr(message, "sticker", None)
+    if sticker is not None and (getattr(sticker, "is_video", False)
+                                or getattr(sticker, "is_animated", False)):
+        return sticker, "video"
     doc = getattr(message, "document", None)
     if doc is not None:
         mime = (getattr(doc, "mime_type", "") or "").lower()
@@ -444,16 +494,42 @@ def media_too_big(media) -> bool:
             or (getattr(media, "duration", 0) or 0) > MAX_SECONDS)
 
 
-async def convert_video_to_mp3(src: Path, dst: Path) -> bool:
-    """Extract audio from a video file to MP3 with ffmpeg. False on failure
-    (ffmpeg missing, no audio track, corrupt file)."""
+def safe_filename(title: str) -> str:
+    name = re.sub(r"[^A-Za-z0-9 _-]+", "", title or "").strip()[:40]
+    return f"{name or 'sound'}.mp3"
+
+
+async def probe_duration(path: Path):
+    """Seconds via ffprobe, or None if unavailable/unreadable. Needed
+    because documents/animations often carry no duration from Telegram,
+    so a 10-minute video could otherwise slip past the 60s limit."""
+    ffprobe = shutil.which("ffprobe")
+    if not ffprobe:
+        return None
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            ffprobe, "-v", "error", "-show_entries", "format=duration",
+            "-of", "csv=p=0", str(path),
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.DEVNULL)
+        out, _ = await asyncio.wait_for(proc.communicate(), timeout=30)
+        return float(out.decode().strip())
+    except Exception:
+        return None
+
+
+async def convert_video_to_mp3(src: Path, dst: Path, title: str = "") -> bool:
+    """Extract audio from a video/audio file to MP3 with ffmpeg. False on
+    failure (ffmpeg missing, no audio track, corrupt file). Title is
+    written as ID3 metadata so inline results show the sound's name."""
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         log.error("ffmpeg not found; cannot convert video to audio")
         return False
     proc = await asyncio.create_subprocess_exec(
         ffmpeg, "-y", "-i", str(src), "-vn",
-        "-codec:a", "libmp3lame", "-q:a", "4", str(dst),
+        "-codec:a", "libmp3lame", "-q:a", "4",
+        "-metadata", f"title={title[:64]}", "-metadata", "artist=Voice Fun",
+        str(dst),
         stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE,
     )
     try:
@@ -477,22 +553,30 @@ async def save_media_sound(message: Message, title: str, tags: str,
     user gets a clear error; the caller keeps the add-flow state for a retry.
     """
     lang = get_lang(message.from_user.id)
-    if kind != "video":
+    if kind not in ("video", "audio_doc"):
         add_sound(message.from_user.id, title, tags, media.file_id, kind)
         return True
+    # "audio_doc" = audio sent as a file/document: its file_id belongs to a
+    # document, and Telegram rejects it in cached-audio inline results
+    # (breaking the whole inline list). Convert/re-upload so the stored
+    # file_id is a real audio file_id, same as for videos.
     status = await message.answer(t(lang, "converting"))
     try:
         with tempfile.TemporaryDirectory() as td:
             src = Path(td) / "input_video"
             dst = Path(td) / "sound.mp3"
             await message.bot.download(media.file_id, destination=src)
-            if not await convert_video_to_mp3(src, dst):
+            if not await convert_video_to_mp3(src, dst, title):
                 await status.edit_text(t(lang, "convert_failed"))
                 return False
             # Upload the MP3 once to obtain a Telegram file_id we can store
             # and reuse inline forever.
+            duration = await probe_duration(dst)
+            if duration is not None and duration > MAX_SECONDS + 2:
+                await status.edit_text(t(lang, "too_big"))
+                return False
             sent = await message.answer_audio(
-                FSInputFile(dst, filename=f"{title[:40] or 'sound'}.mp3"),
+                FSInputFile(dst, filename=safe_filename(title)),
                 title=title[:64], caption=f"🔊 {title}")
             file_id = sent.audio.file_id if sent.audio else None
             if not file_id:
@@ -520,21 +604,31 @@ async def finish_add(message: Message, state: FSMContext,
         await state.clear()
         await message.answer(
             t(lang, "saved", bot=BOT_USERNAME, title=html.escape(title)),
-            reply_markup=main_keyboard(lang), parse_mode="HTML",
+            reply_markup=main_keyboard(lang, is_admin(message.from_user.id)), parse_mode="HTML",
         )
 
 
 # ---------------------------------------------------------------- commands
 @router.message(CommandStart())
-async def start(message: Message):
+async def start(message: Message, state: FSMContext):
+    if not message.from_user:
+        return
     track_user(message.from_user)
     lang = get_lang(message.from_user.id)
     if is_banned(message.from_user.id):
         await message.answer(t(lang, "banned"))
         return
+    # Inline "➕ Add a sound" button lands here as /start add — go straight
+    # into the add flow instead of just showing the welcome text.
+    parts = (message.text or "").split(maxsplit=1)
+    if len(parts) > 1 and parts[1].strip().lower() == "add":
+        await state.set_state(AddSound.title)
+        await message.answer(t(lang, "ask_title"), parse_mode="HTML")
+        return
     await message.answer(
         t(lang, "welcome", bot=BOT_USERNAME),
-        reply_markup=main_keyboard(lang), parse_mode="HTML",
+        reply_markup=main_keyboard(lang, is_admin(message.from_user.id)),
+        parse_mode="HTML",
     )
 
 
@@ -585,14 +679,16 @@ async def language_cmd(message: Message):
     uid = message.from_user.id
     new = "am" if get_lang(uid) == "en" else "en"
     set_lang(uid, new)
-    await message.answer(t(new, "lang_set"), reply_markup=main_keyboard(new))
+    await message.answer(t(new, "lang_set"),
+                         reply_markup=main_keyboard(new, is_admin(uid)))
 
 
 @router.message(Command("cancel"), StateFilter("*"))
 async def cancel_cmd(message: Message, state: FSMContext):
     await state.clear()
     lang = get_lang(message.from_user.id)
-    await message.answer(t(lang, "cancelled"), reply_markup=main_keyboard(lang))
+    await message.answer(t(lang, "cancelled"),
+                         reply_markup=main_keyboard(lang, is_admin(message.from_user.id)))
 
 
 # buttons (both languages accepted)
@@ -643,7 +739,7 @@ async def add_tags(message: Message, state: FSMContext):
 
 @router.message(
     StateFilter(None, AddSound.title, AddSound.tags, AddSound.media),
-    F.voice | F.audio | F.video | F.video_note | F.animation | F.document,
+    F.voice | F.audio | F.video | F.video_note | F.animation | F.document | F.sticker,
 )
 async def add_media(message: Message, state: FSMContext):
     """Accept media at any add step, or with no flow started at all.
@@ -662,6 +758,8 @@ async def add_media(message: Message, state: FSMContext):
         await message.answer(t(lang, "banned"))
         return
     media, kind = extract_media(message)
+    if kind == "audio" and getattr(message, "document", None) is not None:
+        kind = "audio_doc"  # re-upload as real audio (see save_media_sound)
     if media is None:
         # Only complain inside the add flow; ignore random documents.
         if await state.get_state() is not None:
@@ -695,34 +793,44 @@ async def send_sound(message: Message, row) -> None:
         await message.answer_video(row["file_id"], caption=caption)
 
 
-@router.message(F.text.in_({TEXT["en"]["mine"], TEXT["am"]["mine"]}))
-@router.message(Command("mysounds"))
-async def my_sounds(message: Message):
-    lang = get_lang(message.from_user.id)
+def my_sounds_page(owner_id: int, lang: str):
     with db() as c:
         rows = c.execute(
             "SELECT * FROM sounds WHERE owner_id=? ORDER BY id DESC LIMIT 50",
-            (message.from_user.id,),
+            (owner_id,),
         ).fetchall()
     if not rows:
-        await message.answer(t(lang, "no_mine"))
-        return
+        return (t(lang, "no_mine", bot=BOT_USERNAME),
+                main_keyboard(lang, is_admin(owner_id)))
     kb = InlineKeyboardMarkup(inline_keyboard=[
         [
             InlineKeyboardButton(text=f"▶️ {r['title'][:40]}", callback_data=f"play:{r['id']}"),
             InlineKeyboardButton(text="🗑️", callback_data=f"del:{r['id']}"),
         ] for r in rows
     ])
-    await message.answer(t(lang, "my_list"), reply_markup=kb, parse_mode="HTML")
+    return t(lang, "my_list"), kb
+
+
+@router.message(F.text.in_({TEXT["en"]["mine"], TEXT["am"]["mine"]}))
+@router.message(Command("mysounds"))
+async def my_sounds(message: Message):
+    track_user(message.from_user)
+    text, kb = my_sounds_page(message.from_user.id,
+                              get_lang(message.from_user.id))
+    await message.answer(text, reply_markup=kb, parse_mode="HTML")
 
 
 @router.message(F.text.in_({TEXT["en"]["popular"], TEXT["am"]["popular"]}))
 @router.message(Command("popular"))
 async def popular(message: Message):
     lang = get_lang(message.from_user.id)
+    track_user(message.from_user)
     rows = search_sounds("", limit=10)
     if not rows:
-        await message.answer(t(lang, "no_popular"))
+        await message.answer(
+            t(lang, "no_popular"),
+            reply_markup=main_keyboard(lang, is_admin(message.from_user.id)),
+            parse_mode="HTML")
         return
     kb = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(
@@ -742,20 +850,40 @@ async def lang_btn(message: Message):
     await language_cmd(message)
 
 
+@router.message(F.text.in_({TEXT["en"]["admin_btn"], TEXT["am"]["admin_btn"]}))
+async def admin_btn(message: Message, state: FSMContext):
+    await admin_dashboard(message, state)  # defined below; checks admin
+
+
 @router.callback_query(F.data.startswith("play:"))
 async def play_cb(cb: CallbackQuery):
-    sid = int(cb.data.split(":", 1)[1])
+    try:
+        sid = int(cb.data.split(":", 1)[1])
+    except (IndexError, ValueError):
+        await cb.answer("⚠️ Bad button.", show_alert=True)
+        return
     with db() as c:
         row = c.execute("SELECT * FROM sounds WHERE id=?", (sid,)).fetchone()
-    if row:
+    if not row:
+        await cb.answer("⚠️ Sound not found (deleted?).", show_alert=True)
+        return
+    try:
         await send_sound(cb.message, row)
-    await cb.answer()
+        await cb.answer()
+    except Exception:
+        log.exception("play failed for sound %s", sid)
+        await cb.answer("⚠️ Could not play this sound. It may need "
+                        "re-uploading.", show_alert=True)
 
 
 @router.callback_query(F.data.startswith("del:"))
 async def del_cb(cb: CallbackQuery):
     lang = get_lang(cb.from_user.id)
-    sid = int(cb.data.split(":", 1)[1])
+    try:
+        sid = int(cb.data.split(":", 1)[1])
+    except (IndexError, ValueError):
+        await cb.answer("⚠️ Bad button.", show_alert=True)
+        return
     with db() as c:
         if is_admin(cb.from_user.id):  # admin can delete ANY sound
             cur = c.execute("DELETE FROM sounds WHERE id=?", (sid,))
@@ -765,7 +893,13 @@ async def del_cb(cb: CallbackQuery):
             )
     await cb.answer(t(lang, "deleted" if cur.rowcount else "not_yours"), show_alert=True)
     if cur.rowcount:
-        await my_sounds(cb.message)  # refresh list
+        # Refresh for the user who tapped. (cb.message.from_user is the BOT,
+        # so the old code refreshed the bot's empty list: "no sounds".)
+        text, kb = my_sounds_page(cb.from_user.id, lang)
+        try:
+            await cb.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
+        except Exception:
+            pass
 
 
 # ---------------------------------------------------------------- admin
@@ -802,8 +936,8 @@ async def _edit(cb: CallbackQuery, text: str, kb: InlineKeyboardMarkup) -> None:
     """Edit the dashboard message in place; ignore 'not modified' errors."""
     try:
         await cb.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
-    except TelegramAPIError:
-        pass
+    except Exception as e:  # not-modified / deleted / inaccessible message
+        log.debug("dashboard edit skipped: %s", e)
 
 
 def _counts() -> dict:
@@ -820,12 +954,15 @@ def _counts() -> dict:
 
 def dashboard_text() -> str:
     n = _counts()
-    return (
+    text = (
         "👑 <b>Admin dashboard</b>\n\n"
         f"👥 Users / subscribers: <b>{n['users']}</b> (🚫 banned: {n['banned']})\n"
         f"🔊 Sounds: <b>{n['sounds']}</b>   ▶️ Inline uses: <b>{n['uses']}</b>\n\n"
         "Tap a button 👇"
     )
+    if INLINE_ENABLED is False:
+        text += "\n\n" + t("en", "inline_off")
+    return text
 
 
 def dashboard_kb() -> InlineKeyboardMarkup:
@@ -1031,7 +1168,9 @@ def stats_language_text() -> str:
     lines += [
         f"• <code>{html.escape(r['code'])}</code>: <b>{r['n']}</b>"
         + (f" ({r['n'] * 100 // total}%)" if total else "")
-        for r in by_code] or ["• —"]
+        for r in by_code[:20]] or ["• —"]
+    if len(by_code) > 20:
+        lines.append(f"• …and {len(by_code) - 20} more")
     lines += ["", "🎛️ <b>Bot UI language chosen</b>"]
     lines += [f"• {html.escape(r['lang'])}: <b>{r['n']}</b>"
               for r in by_ui] or ["• —"]
@@ -1127,11 +1266,11 @@ def users_page(page: int):
             (ADMIN_PAGE_SIZE, page * ADMIN_PAGE_SIZE)).fetchall()
     text = (f"👥 <b>Users / subscribers</b> — {total} total\n"
             "Tap a user for details / ban / unban:")
-    kb_rows = [[_btn(
+    kb_rows = [[_btn((
         ("🚫 " if r["banned"] else "👤 ")
         + f"{(r['first_name'] or '—')[:24]}"
         + (f" @{r['username']}" if r["username"] else "")
-        + f" ({r['user_id']})",
+        + f" ({r['user_id']})")[:48],
         f"adm:user:{r['user_id']}:{page}")] for r in rows]
     if not rows:
         text += "\n\nNo users yet."
@@ -1474,9 +1613,54 @@ async def ban_id_in(message: Message, state: FSMContext):
 
 
 
+@router.message()
+async def fallback(message: Message, state: FSMContext):
+    """Last message handler: NEVER leave a private-chat user in silence.
+
+    Random text, unknown commands, photos/stickers mid-flow, or a title
+    sent after a restart wiped the FSM state used to get no reply at all,
+    which reads as "bot not working". Groups are ignored (privacy mode /
+    noise); commands addressed to the bot still work there.
+    """
+    if not message.from_user or message.chat.type != "private":
+        return
+    track_user(message.from_user)
+    lang = get_lang(message.from_user.id)
+    current = await state.get_state()
+    if current == AddSound.media.state:
+        await message.answer(t(lang, "bad_media"), parse_mode="HTML")
+    elif current == AddSound.title.state:
+        await message.answer(t(lang, "ask_title"), parse_mode="HTML")
+    elif current == AddSound.tags.state:
+        await message.answer(t(lang, "ask_tags"), parse_mode="HTML")
+    elif current in (AdminFlow.broadcast_message.state,
+                     AdminFlow.broadcast_confirm.state,
+                     AdminFlow.ban_user_id.state):
+        await message.answer("Send the requested item, tap a button, "
+                             "or /cancel.")
+    elif is_banned(message.from_user.id):
+        await message.answer(t(lang, "banned"))
+    else:
+        await message.answer(
+            t(lang, "welcome", bot=BOT_USERNAME),
+            reply_markup=main_keyboard(lang, is_admin(message.from_user.id)),
+            parse_mode="HTML")
+
+
 # ---------------------------------------------------------------- inline mode
 @router.inline_query()
 async def inline_search(query: InlineQuery):
+    try:
+        await _inline_search(query)
+    except Exception:
+        log.exception("inline search failed")
+        try:
+            await query.answer([], cache_time=0, is_personal=True)
+        except Exception:
+            pass
+
+
+async def _inline_search(query: InlineQuery):
     track_user(query.from_user)
     if is_banned(query.from_user.id):
         await query.answer([], cache_time=5, is_personal=True)
@@ -1499,9 +1683,10 @@ async def inline_search(query: InlineQuery):
                 id=rid, video_file_id=r["file_id"], title=r["title"],
                 caption=f"🔊 {r['title']}",
             ))
-    await query.answer(results, cache_time=0, is_personal=True,
-                       switch_pm_text="➕ Add a sound",
-                       switch_pm_parameter="add")
+    await query.answer(
+        results, cache_time=0, is_personal=True,
+        button=InlineQueryResultsButton(text="➕ Add a sound",
+                                        start_parameter="add"))
 
 
 @router.chosen_inline_result()
@@ -1515,16 +1700,49 @@ async def chosen(result: ChosenInlineResult):
         c.execute("UPDATE sounds SET uses=uses+1 WHERE id=?", (sid,))
 
 
+async def on_error(event: ErrorEvent) -> bool:
+    """No silent failures: log it and tell the user something went wrong."""
+    log.exception("handler error: %s", event.exception)
+    update = event.update
+    try:
+        if update.message and update.message.from_user:
+            lang = get_lang(update.message.from_user.id)
+            await update.message.answer(t(lang, "error"))
+        elif update.callback_query:
+            await update.callback_query.answer(
+                "⚠️ Something went wrong. Send /start.", show_alert=True)
+        elif update.inline_query:
+            await update.inline_query.answer([], cache_time=0,
+                                             is_personal=True)
+    except Exception:
+        pass
+    return True
+
+
 # ---------------------------------------------------------------- main
 async def main() -> None:
-    global BOT_USERNAME, BOT_ID
+    global BOT_USERNAME, BOT_ID, INLINE_ENABLED
     if not TOKEN:
         raise SystemExit("BOT_TOKEN missing. Copy .env.example to .env and put the token there.")
     init_db()
     bot = Bot(TOKEN)
     me = await bot.get_me()
-    BOT_USERNAME = me.username
+    BOT_USERNAME = me.username or "Voice_Funbot"
     BOT_ID = me.id
+    INLINE_ENABLED = bool(getattr(me, "supports_inline_queries", False))
+    if not INLINE_ENABLED:
+        log.error("INLINE MODE IS OFF for @%s — inline sound search in "
+                  "other chats will NOT work. Owner: open @BotFather, "
+                  "/setinline, choose @%s, placeholder 'Search sounds...', "
+                  "then /setinlinefeedback -> Enabled.",
+                  BOT_USERNAME, BOT_USERNAME)
+    if any(k.startswith("RAILWAY_") for k in os.environ) and not (
+            os.getenv("RAILWAY_VOLUME_MOUNT_PATH")
+            or os.path.isabs(os.getenv("DB_PATH", ""))):
+        log.warning("Running on Railway WITHOUT a Volume: sounds/users DB "
+                    "at %s is ephemeral and will be WIPED on redeploy. "
+                    "Attach a Railway Volume (mount /data); the bot will "
+                    "then use it automatically.", DB_PATH)
     if BOT_ID in ADMIN_IDS:
         log.warning("ADMIN_IDS contains the bot's own ID %s — that is not a "
                     "person and is ignored. Put the owner's user ID (send "
@@ -1532,9 +1750,30 @@ async def main() -> None:
     log.info("Starting @%s (admins: %s)", BOT_USERNAME,
              ", ".join(map(str, sorted(ADMIN_IDS)))
              or "none — set ADMIN_IDS in .env or admin_ids.txt")
+    try:
+        await bot.set_my_commands([
+            BotCommand(command="start", description="Start / main menu"),
+            BotCommand(command="add", description="➕ Add a sound"),
+            BotCommand(command="mysounds", description="🎧 My sounds"),
+            BotCommand(command="popular", description="🔥 Popular sounds"),
+            BotCommand(command="admin", description="🛠 Admin dashboard"),
+            BotCommand(command="myid", description="🆔 My Telegram ID"),
+            BotCommand(command="language", description="🌐 አማርኛ / English"),
+            BotCommand(command="help", description="❓ Help"),
+            BotCommand(command="cancel", description="Cancel"),
+        ])
+    except TelegramAPIError:
+        log.exception("set_my_commands failed (non-fatal)")
     dp = Dispatcher(storage=MemoryStorage())
     dp.include_router(router)
-    await bot.delete_webhook(drop_pending_updates=True)
+    dp.errors.register(on_error)
+    # Do NOT drop pending updates: messages sent while the bot redeploys
+    # (e.g. /start) must be answered after restart, not silently eaten.
+    # If a webhook was ever set, this also clears it so polling can run.
+    # NOTE: only ONE instance may poll with this token — a second running
+    # copy (old deployment/local run) causes TelegramConflictError and
+    # replies become random/missing.
+    await bot.delete_webhook(drop_pending_updates=False)
     await dp.start_polling(bot)
 
 

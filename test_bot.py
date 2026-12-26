@@ -21,7 +21,7 @@ bot.BOT_ID = 9000490956
 
 def msg(**kw):
     base = dict(voice=None, audio=None, video=None, video_note=None,
-                animation=None, document=None, caption=None)
+                animation=None, document=None, caption=None, sticker=None)
     base.update(kw)
     return SimpleNamespace(**base)
 
@@ -163,3 +163,103 @@ class VideoConversionTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AdminButtonTests(unittest.TestCase):
+    def test_neja_is_admin_from_admin_ids_file(self):
+        # admin_ids.txt in repo must contain Neja, not the bot's own ID.
+        self.assertTrue(bot.is_admin(1965849484))
+
+    def test_admin_button_only_for_admins(self):
+        def texts(kb):
+            return [b.text for row in kb.keyboard for b in row]
+        self.assertIn("🛠 Admin", texts(bot.main_keyboard("en", admin=True)))
+        self.assertNotIn("🛠 Admin", texts(bot.main_keyboard("en", admin=False)))
+        self.assertIn("🛠 Admin", texts(bot.main_keyboard("am", admin=True)))
+
+    def test_admin_dashboard_opens_for_neja(self):
+        sent = {}
+
+        class FakeState:
+            async def clear(self):
+                sent["cleared"] = True
+
+        class FakeMessage:
+            from_user = SimpleNamespace(id=1965849484, username="neja",
+                                        first_name="Neja", language_code="en")
+
+            async def answer(self, text, **kw):
+                sent["text"] = text
+                sent["kb"] = kw.get("reply_markup")
+
+        asyncio.run(bot.admin_dashboard(FakeMessage(), FakeState()))
+        self.assertIn("Admin dashboard", sent["text"])
+        datas = [b.callback_data for row in sent["kb"].inline_keyboard
+                 for b in row]
+        self.assertIn("adm:stats", datas)
+        self.assertIn("adm:broadcast", datas)
+
+    def test_admin_dashboard_denied_for_random(self):
+        sent = {}
+
+        class FakeState:
+            async def clear(self):
+                pass
+
+        class FakeMessage:
+            from_user = SimpleNamespace(id=999888777, username=None,
+                                        first_name="X", language_code="en")
+
+            async def answer(self, text, **kw):
+                sent["text"] = text
+
+        asyncio.run(bot.admin_dashboard(FakeMessage(), FakeState()))
+        self.assertIn("999888777", sent["text"])
+
+
+class FlowFixTests(unittest.TestCase):
+    def test_db_path_volume_and_explicit(self):
+        self.assertEqual(
+            str(bot.resolve_db_path({"RAILWAY_VOLUME_MOUNT_PATH": "/data"})),
+            "/data/sounds.db")
+        self.assertEqual(
+            str(bot.resolve_db_path({"DB_PATH": "/x/y.db",
+                                     "RAILWAY_VOLUME_MOUNT_PATH": "/data"})),
+            "/x/y.db")
+
+    def test_safe_filename(self):
+        self.assertEqual(bot.safe_filename("a/b<c>:d"), "abcd.mp3")
+        self.assertEqual(bot.safe_filename(""), "sound.mp3")
+
+    def test_video_sticker_extracted(self):
+        st = media(is_video=True, is_animated=False)
+        m = msg(sticker=st)
+        self.assertEqual(bot.extract_media(m)[1], "video")
+
+    def test_empty_states_point_to_add(self):
+        text, kb = bot.my_sounds_page(424242, "en")
+        self.assertIn("Add sound", text)
+        self.assertIn("no sounds yet", bot.t("en", "no_popular").lower()
+                      .replace("no sounds yet — the library is empty", "no sounds yet"))
+
+    def test_fallback_never_silent_in_private(self):
+        sent = {}
+
+        class FakeState:
+            async def get_state(self):
+                return None
+
+        class FakeMessage:
+            from_user = SimpleNamespace(id=1965849484, username="neja",
+                                        first_name="Neja", language_code="en")
+            chat = SimpleNamespace(type="private")
+            text = "hi"
+
+            async def answer(self, text, **kw):
+                sent["text"] = text
+                sent["kb"] = kw.get("reply_markup")
+
+        asyncio.run(bot.fallback(FakeMessage(), FakeState()))
+        self.assertIn("Soundboard", sent["text"])
+        texts = [b.text for row in sent["kb"].keyboard for b in row]
+        self.assertIn("🛠 Admin", texts)  # Neja sees admin button
